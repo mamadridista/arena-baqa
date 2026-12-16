@@ -1,4 +1,4 @@
-// ==================== نقطه ورود اصلی برنامه، اعتبارسنجی یکتا، پاکسازی چرخه عمر و کلید جواب امن ====================
+// ==================== نقطه ورود اصلی برنامه، هماهنگی ماژول‌ها، موتور بازی و ربات‌ها ====================
 import {
   BOT_DELAY_MIN_MS,
   BOT_DELAY_MAX_MS,
@@ -148,7 +148,6 @@ let lastWordsStateSignature = '';
 let turnSubmissionInFlight = false;
 let activeAnswerKey = null;
 
-// پاکسازی کامل تایمرها و وضعیت‌های داخلی تمام ۶ بازی
 function cleanupAllMiniGames() {
   cleanupPatternGame();
   cleanupStroopGame();
@@ -156,7 +155,6 @@ function cleanupAllMiniGames() {
   cleanupSpyGame();
 }
 
-// ذخیره کلید پاسخ در زیرکالکشن محرمانه اتاق یا حافظه ایزوله (جدا از publicChallenge)
 async function persistAnswerKeyForChallenge(matchSnapshot, answerKey) {
   activeAnswerKey = answerKey || null;
   state.match.localAnswerKey = !matchSnapshot.isOnline ? answerKey || null : null;
@@ -181,7 +179,6 @@ async function persistAnswerKeyForChallenge(matchSnapshot, answerKey) {
   }
 }
 
-// ارزیابی پاسخ از طریق Worker سمت سرور یا ارزیابی محلی ایمن
 async function verifyChallengeAnswer({
   challenge,
   payload,
@@ -281,7 +278,6 @@ async function verifyChallengeAnswer({
   return { isCorrect: false, correctAnswer: '' };
 }
 
-// ==================== ساخت چالش جدید متناسب با نوع بازی (هر ۶ بازی) ====================
 async function generateChallengeForMatch(matchSnapshot, { isRoundStart = false, acceptedWord = '' } = {}) {
   const game = matchSnapshot.game || 'quiz';
 
@@ -366,7 +362,6 @@ async function preloadGameAssets(game) {
   }
 }
 
-// ==================== مدیریت هوشمند نوبت ربات‌ها ====================
 function cancelBotTurn() {
   if (state.timers.botTimeout) {
     clearTimeout(state.timers.botTimeout);
@@ -621,7 +616,6 @@ function scheduleBotTurnIfNeeded() {
   }, delay);
 }
 
-// ==================== مدیریت تایمر ۳۰ ثانیه‌ای راند و انقضای زمان ====================
 function beginBombLoopForCurrentMatch() {
   startRoundBombTimer({
     onExpire: async () => {
@@ -691,7 +685,6 @@ function beginBombLoopForCurrentMatch() {
   });
 }
 
-// ==================== ثبت حرکت صحیح / پاس بمب با اعتبارسنجی کامل ====================
 async function handleCorrectTurnMove({
   acceptedWord = '',
   isPass = false,
@@ -865,7 +858,6 @@ async function handleCorrectTurnMove({
   }
 }
 
-// ==================== ثبت حذف بازیکن با بررسی کامل ====================
 async function handleEliminationMove({
   playerId = null,
   expectedMatchId = null,
@@ -947,7 +939,6 @@ async function handleEliminationMove({
   }
 }
 
-// ==================== شروع راند جدید ====================
 async function startNextActiveRound({ isFirstRound = false } = {}) {
   if (!state.match.active) return;
 
@@ -1012,7 +1003,6 @@ async function startNextActiveRound({ isFirstRound = false } = {}) {
   }
 }
 
-// ==================== هماهنگ‌سازی کامل رابط کاربری با فاز فعلی مسابقه ====================
 function syncUIWithMatchPhase(forceTransition = false) {
   const match = state.match;
   if (!match.active) return;
@@ -1152,7 +1142,6 @@ function syncUIWithMatchPhase(forceTransition = false) {
   }
 }
 
-// ==================== بازگشت به اتاق انتظار یا لابی پس از پایان بازی ====================
 async function handleReturnAfterVictory() {
   cleanupAllMiniGames();
   activeAnswerKey = null;
@@ -1178,7 +1167,6 @@ async function handleReturnAfterVictory() {
   }
 }
 
-// ==================== شروع مسابقه در حالت تک‌گوشی و حالت آنلاین ====================
 function startLocalMatchFlow(gameId, activePlayers) {
   cleanupAllMiniGames();
   activeAnswerKey = null;
@@ -1223,7 +1211,6 @@ async function startOnlineMatchFlow() {
   await startOnlineMatch(startingPayload);
 }
 
-// ==================== دریافت به‌روزرسانی‌های زنده اتاق آنلاین از Firestore ====================
 function handleOnlineRoomUpdate(roomData) {
   if (!roomData) return;
 
@@ -1276,7 +1263,6 @@ function handleOnlineRoomRemoved(reason) {
   }
 }
 
-// ==================== اتصال رویدادهای هر ۶ بازی و کنترل‌های مسابقه ====================
 function bindAllGameplayEvents() {
   bindQuizEvents(async ({ matchId, challengeId, chosenIndex }) => {
     if (state.match.isOnline && !isMyOnlineTurn()) return;
