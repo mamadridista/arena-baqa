@@ -128,11 +128,13 @@ function validateAndNormalizeQuizItem(rawItem, stableId) {
   };
 }
 
+// ... existing code ...
 async function fetchQuizJsonWithFallback(partKey) {
   const candidateUrls = [
+    new URL(`../../data/quiz/${partKey}.json`, import.meta.url).href,
     `./data/quiz/${partKey}.json`,
-    `/data/quiz/${partKey}.json`,
-    `../data/quiz/${partKey}.json`
+    `data/quiz/${partKey}.json`,
+    `./survival-arena/data/quiz/${partKey}.json`
   ];
 
   for (const url of candidateUrls) {
