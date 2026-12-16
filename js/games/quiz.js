@@ -8,7 +8,7 @@ import {
   generateUniqueId
 } from '../config.js';
 import { state } from '../state.js';
-import { shuffleArray } from '../core/roundManager.js';
+import { shuffleArray } from '../core/RoundManager.js';
 
 let quizAnswerCallback = null;
 let quizGuardUntil = 0;
