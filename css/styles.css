@@ -1,0 +1,248 @@
+/* ==================== استایل‌های مینیمال و مدرن آرنا بقا (نسخه ارتقایافته) ==================== */
+:root {
+  --bg-obsidian: #050811;
+  --surface-bg: rgba(12, 19, 34, 0.86);
+  --surface-border: rgba(148, 163, 184, 0.13);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-obsidian);
+  color: #f8fafc;
+  font-family: 'Vazirmatn', Tahoma, system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.01em;
+  overflow-x: hidden;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  font-family: inherit;
+}
+
+#app {
+  padding-top: max(0.75rem, var(--safe-top));
+  padding-bottom: max(0.85rem, var(--safe-bottom));
+}
+
+/* کارت‌های شیشه‌ای مینیمال با حاشیه ظریف */
+.surface-card {
+  background: var(--surface-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--surface-border);
+  box-shadow: 0 14px 36px -14px rgba(2, 6, 23, 0.82);
+}
+
+/* مخفی‌سازی اسکرول‌بار افقی */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* اسکرول‌بار ظریف لیست‌ها */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+/* صفحه لودینگ اولیه */
+.splash-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* انیمیشن‌های ظریف */
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop {
+  animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes countdownPulse {
+  0% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-countdown {
+  animation: countdownPulse 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes shakeHorizontal {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.animate-shake {
+  animation: shakeHorizontal 0.35s ease-in-out;
+}
+
+@keyframes trophyFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-6px) rotate(2deg); }
+}
+
+.animate-trophy {
+  animation: trophyFloat 2.4s ease-in-out infinite;
+}
+
+/* وضعیت کارت تایمر: نوبت بازیکن فعلی (واضح و برجسته) */
+.turn-card-mine {
+  border-color: rgba(16, 185, 129, 0.7) !important;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.08), rgba(12, 19, 34, 0.94)) !important;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.28), 0 14px 30px -10px rgba(16, 185, 129, 0.32);
+}
+
+/* وضعیت کارت تایمر: در انتظار نوبت بازیکن دیگر */
+.turn-card-other {
+  border-color: rgba(51, 65, 85, 0.75) !important;
+  background: rgba(12, 19, 34, 0.84) !important;
+}
+
+/* حلقه بازیکن فعال در نوار وضعیت بالای صفحه */
+@keyframes activeTurnRing {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.38);
+  }
+}
+
+.active-player-ring {
+  animation: activeTurnRing 1.5s infinite;
+}
+
+/* حالت هشدار بمب زیر ۱۰ ثانیه و بحرانی زیر ۳ ثانیه */
+@keyframes dangerEdgePulse {
+  0%, 100% {
+    box-shadow: inset 0 0 28px rgba(244, 63, 94, 0.18);
+  }
+  50% {
+    box-shadow: inset 0 0 54px rgba(244, 63, 94, 0.44);
+  }
+}
+
+.screen-danger-glow {
+  animation: dangerEdgePulse 0.9s infinite;
+}
+
+@keyframes bombShakeUrgent {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-10deg) scale(1.12); }
+  75% { transform: rotate(10deg) scale(1.12); }
+}
+
+.bomb-urgent {
+  animation: bombShakeUrgent 0.32s infinite;
+}
+
+/* دکمه‌های گزینه و صفحه‌کلید */
+.option-btn {
+  transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.option-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.spectator-locked {
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+/* خانه‌های بازی الگو نوری (Pattern Flash) */
+.pattern-cell {
+  aspect-ratio: 1 / 1;
+  transition: transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pattern-cell-lit {
+  background: linear-gradient(135deg, #22d3ee, #34d399) !important;
+  border-color: #a5f3fc !important;
+  box-shadow: 0 0 26px rgba(34, 211, 238, 0.75);
+  transform: scale(1.04);
+}
+
+.pattern-cell-hit {
+  background: rgba(16, 185, 129, 0.28) !important;
+  border-color: rgba(52, 211, 153, 0.85) !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.35);
+}
+
+.pattern-cell-miss {
+  background: rgba(244, 63, 94, 0.32) !important;
+  border-color: rgba(251, 113, 133, 0.9) !important;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.45);
+}
+
+/* انیمیشن شناور شدن ایموجی‌های تماشاگران */
+@keyframes reactionFloatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(-210px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-260px) scale(0.8);
+  }
+}
+
+.reaction-float-item {
+  position: absolute;
+  bottom: 78px;
+  font-size: 2rem;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
+  animation: reactionFloatUp 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

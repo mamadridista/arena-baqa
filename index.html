@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>آرنا بقا</title>
+  <!-- SDK رسمی مینی‌اپ تلگرام -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- فونت فارسی وزیرمتن -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- تیلویند CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Vazirmatn', 'Tahoma', 'system-ui', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <!-- استایل‌های سفارشی -->
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="flex justify-center items-start bg-[#050811] text-slate-100 antialiased selection:bg-cyan-500/30">
+
+  <!-- صفحه لودینگ اولیه (Splash Screen) با تایمر محافظ ضدقفل -->
+  <div id="splash-screen" class="fixed inset-0 z-[70] bg-[#050811] flex flex-col items-center justify-center p-6 text-center transition-opacity duration-300">
+    <div class="w-20 h-20 rounded-3xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center text-4xl shadow-2xl shadow-cyan-500/30 animate-bounce mb-4">
+      💣
+    </div>
+    <h1 class="text-2xl font-black text-white tracking-tight">آرنا بقا</h1>
+    <p id="splash-status-text" class="text-xs font-bold text-slate-400 mt-1.5">در حال آماده‌سازی...</p>
+    <div id="boot-error-box" class="hidden mt-4 max-w-xs w-full rounded-2xl bg-rose-500/15 border border-rose-500/40 p-3 text-right text-[11px] text-rose-200 leading-relaxed"></div>
+  </div>
+
+  <!-- هاله هشدار لبه صفحه در ۱۰ ثانیه پایانی -->
+  <div id="danger-edge-overlay" class="fixed inset-0 pointer-events-none z-40 hidden screen-danger-glow"></div>
+
+  <!-- لایه ایموجی‌های شناور تماشاگران -->
+  <div id="reactions-float-layer" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
+
+  <!-- نورپردازی پس‌زمینه مینیمال -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div class="absolute -top-32 -right-24 w-72 h-72 bg-indigo-600/12 rounded-full blur-3xl"></div>
+    <div class="absolute -bottom-32 -left-24 w-72 h-72 bg-cyan-500/10 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- پوسته اصلی موبایل‌محور -->
+  <div id="app" class="relative z-10 w-full max-w-[460px] min-h-[100dvh] flex flex-col px-3.5 py-3">
+
+    <!-- بنر دعوت دوستان -->
+    <div id="referral-banner" class="hidden mb-2.5 surface-card rounded-2xl px-3.5 py-2 border border-emerald-400/45 bg-emerald-500/10 flex items-center justify-between gap-2 animate-pop">
+      <div class="text-xs font-bold text-emerald-200 truncate">
+        🎉 دعوت توسط <span id="referral-inviter-name" class="text-white font-black">دوست</span>
+      </div>
+      <button id="close-referral-banner" type="button" class="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-black shrink-0">✕</button>
+    </div>
+
+    <!-- ==================== ۱. صفحه لابی ==================== -->
+    <section id="lobby-screen" class="flex-1 flex flex-col justify-between gap-3 animate-pop">
+      <div class="space-y-3">
+        <!-- هدر مینیمال -->
+        <header class="flex items-center justify-between py-1">
+          <div class="flex items-center gap-2.5">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/20">
+              💣
+            </div>
+            <div>
+              <h1 class="text-xl font-black tracking-tight text-white">آرنا بقا</h1>
+              <div id="lobby-my-rank-mini" class="text-[11px] font-bold text-slate-400">۰ امتیاز</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="open-leaderboard-btn" type="button" aria-label="جدول امتیازات" class="w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-lg flex items-center justify-center transition active:scale-95">🏆</button>
+            <button id="open-invite-btn" type="button" aria-label="دعوت دوستان" class="w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-lg flex items-center justify-center transition active:scale-95">🤝</button>
+            <button id="open-rules-btn" type="button" aria-label="قوانین" class="w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-base flex items-center justify-center transition active:scale-95">📜</button>
+            <button id="lobby-sound-btn" type="button" aria-label="صدا" class="w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-base flex items-center justify-center transition active:scale-95">🔊</button>
+          </div>
+        </header>
+
+        <!-- تب آنلاین / آفلاین -->
+        <div class="grid grid-cols-2 gap-1.5 bg-slate-900/95 p-1.5 rounded-2xl border border-slate-800">
+          <button id="mode-tab-online" type="button" class="py-2.5 rounded-xl text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 transition">🌐 آنلاین گروهی</button>
+          <button id="mode-tab-local" type="button" class="py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white transition">📱 تک‌گوشی / ربات</button>
+        </div>
+
+        <!-- انتخاب بازی (۶ بازی هیجان‌انگیز در شبکه ۲×۳ مینیمال) -->
+        <div id="game-selector-grid" class="grid grid-cols-2 gap-2">
+          <button type="button" data-game="quiz" class="game-mode-card p-3 rounded-2xl border-2 border-cyan-400 bg-cyan-500/15 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">🧠</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">کوییز</div>
+              <div class="game-card-sub text-[10px] font-semibold text-cyan-300 truncate">دانش و سرعت عمل</div>
+            </div>
+          </button>
+
+          <button type="button" data-game="words" class="game-mode-card p-3 rounded-2xl border border-slate-800/90 bg-slate-900/75 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">🔤</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">کلمات</div>
+              <div class="game-card-sub text-[10px] font-medium text-slate-400 truncate">زنجیره واژگان موضوعی</div>
+            </div>
+          </button>
+
+          <button type="button" data-game="math" class="game-mode-card p-3 rounded-2xl border border-slate-800/90 bg-slate-900/75 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">🔢</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">ریاضی</div>
+              <div class="game-card-sub text-[10px] font-medium text-slate-400 truncate">محاسبات ذهنی سریع</div>
+            </div>
+          </button>
+
+          <button type="button" data-game="stroop" class="game-mode-card p-3 rounded-2xl border border-slate-800/90 bg-slate-900/75 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">🎨</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">رنگ‌ها</div>
+              <div class="game-card-sub text-[10px] font-medium text-slate-400 truncate">تمرکز و تشخیص رنگ</div>
+            </div>
+          </button>
+
+          <button type="button" data-game="spy" class="game-mode-card p-3 rounded-2xl border border-slate-800/90 bg-slate-900/75 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">🕵️</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">جاسوس کلمات</div>
+              <div class="game-card-sub text-[10px] font-medium text-slate-400 truncate">کشف کلمه غریبه</div>
+            </div>
+          </button>
+
+          <button type="button" data-game="pattern" class="game-mode-card p-3 rounded-2xl border border-slate-800/90 bg-slate-900/75 flex items-center gap-2.5 transition active:scale-[0.98]">
+            <span class="text-2xl shrink-0">⚡</span>
+            <div class="text-right min-w-0">
+              <div class="text-xs sm:text-sm font-black text-white">الگو نوری</div>
+              <div class="game-card-sub text-[10px] font-medium text-slate-400 truncate">حافظه و سرعت لمس</div>
+            </div>
+          </button>
+        </div>
+
+        <!-- پنل آنلاین -->
+        <div id="online-lobby-panel" class="surface-card rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span id="online-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="online-status-text" class="text-xs font-bold text-slate-300">در حال اتصال...</span>
+            </div>
+            <span id="online-uid-text" dir="ltr" class="hidden"></span>
+          </div>
+
+          <div id="online-config-warning" class="hidden rounded-xl bg-amber-500/15 border border-amber-400/40 p-2.5 text-[11px] text-amber-200">
+            ⚠️ تنظیمات Firebase در <code dir="ltr" class="bg-slate-950 px-1 rounded">js/config.js</code> وارد نشده است.
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="online-my-avatar-btn" type="button" class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-2xl shrink-0 transition active:scale-90">🦁</button>
+            <input id="online-my-name-input" type="text" maxlength="16" placeholder="نام شما..." class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white outline-none" />
+          </div>
+
+          <button id="create-room-btn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-l from-emerald-500 to-cyan-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-40">
+            <span>➕</span>
+            <span id="create-room-btn-label">ساخت اتاق کوییز</span>
+          </button>
+
+          <form id="join-room-form" class="flex items-center gap-2" autocomplete="off">
+            <input id="join-room-code-input" type="text" dir="ltr" maxlength="8" placeholder="کد اتاق" class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2.5 text-sm font-black tracking-widest uppercase text-center text-cyan-300 outline-none" />
+            <button id="join-room-btn" type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-sm shrink-0 transition active:scale-95 disabled:opacity-40">ورود</button>
+          </form>
+
+          <div id="open-rooms-wrapper" class="hidden space-y-1.5 pt-1 border-t border-slate-800/80">
+            <div class="text-[11px] font-bold text-slate-400">اتاق‌های فعال اخیر شما</div>
+            <div id="open-rooms-list" class="space-y-1.5 max-h-24 overflow-y-auto"></div>
+          </div>
+        </div>
+
+        <!-- پنل تک‌گوشی / آفلاین -->
+        <div id="local-lobby-panel" class="hidden surface-card rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-black text-slate-200">بازیکنان</span>
+              <button id="local-reset-scores-btn" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[10px] font-black text-rose-300">ریست امتیاز</button>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+              <button type="button" id="dec-players-btn" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black flex items-center justify-center transition active:scale-90 disabled:opacity-35">−</button>
+              <span id="player-count-label" class="w-12 text-center text-xs font-black text-cyan-400">۴ نفر</span>
+              <button type="button" id="inc-players-btn" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black flex items-center justify-center transition active:scale-90 disabled:opacity-35">+</button>
+            </div>
+          </div>
+          <div id="players-setup-list" class="space-y-1.5 max-h-[30dvh] overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- دکمه شروع حالت آفلاین -->
+      <div id="local-start-wrapper" class="hidden pt-1 pb-1">
+        <button id="start-game-btn" type="button" class="w-full py-4 px-4 rounded-2xl bg-gradient-to-l from-emerald-500 to-cyan-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition active:scale-[0.98]">
+          <span>🚀</span>
+          <span id="start-btn-label">شروع کوییز</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== ۱.۵ اتاق انتظار آنلاین (مدیریت پیشرفته اتاق) ==================== -->
+    <section id="online-room-screen" class="hidden flex-1 flex flex-col justify-between gap-2.5 animate-pop">
+      <div class="space-y-2.5">
+        <!-- هدر اتاق + وضعیت اتصال زنده -->
+        <header class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="room-code-display" dir="ltr" class="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-cyan-400/50 text-xl font-black tracking-[0.2em] text-cyan-300">A7K9M</span>
+            <button id="room-copy-code-btn" type="button" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-base flex items-center justify-center transition active:scale-95" title="کپی کد">📋</button>
+            <span id="room-connection-pill" class="hidden text-[10px] font-black px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40">🟡 اتصال مجدد...</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="room-delete-btn" type="button" class="hidden px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-300 text-xs font-black transition active:scale-95">حذف اتاق</button>
+            <button id="room-leave-btn" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-black transition active:scale-95">خروج</button>
+          </div>
+        </header>
+
+        <!-- اشتراک‌گذاری سریع -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="room-share-tg-btn" type="button" class="py-2.5 px-3 rounded-xl bg-[#2aabee] hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+            <span>✈️</span><span>ارسال به گروه</span>
+          </button>
+          <button id="room-copy-link-btn" type="button" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+            <span>🔗</span><span>کپی لینک</span>
+          </button>
+        </div>
+
+        <!-- ویرایش سریع پروفایل داخل اتاق -->
+        <div class="surface-card rounded-2xl p-2.5 flex items-center gap-2">
+          <button id="room-my-avatar-btn" type="button" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-xl shrink-0 transition active:scale-90" title="تغییر آواتار">🦁</button>
+          <input id="room-my-name-input" type="text" maxlength="16" placeholder="نام شما در اتاق..." class="flex-1 bg-slate-950/90 border border-slate-700/80 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none" />
+          <span class="text-[10px] font-bold text-slate-400 shrink-0 px-1">پروفایل شما</span>
+        </div>
+
+        <!-- انتخاب بازی از بین ۶ بازی (میزبان) یا نمایش بازی فعلی (مهمان) -->
+        <div id="room-host-game-picker" class="hidden grid grid-cols-3 gap-1.5">
+          <button type="button" data-room-game="quiz" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-black border border-cyan-400 bg-cyan-500/20 text-cyan-200 truncate">🧠 کوییز</button>
+          <button type="button" data-room-game="words" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-slate-900 text-slate-300 truncate">🔤 کلمات</button>
+          <button type="button" data-room-game="math" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-slate-900 text-slate-300 truncate">🔢 ریاضی</button>
+          <button type="button" data-room-game="stroop" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-slate-900 text-slate-300 truncate">🎨 رنگ‌ها</button>
+          <button type="button" data-room-game="spy" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-slate-900 text-slate-300 truncate">🕵️ جاسوس کلمات</button>
+          <button type="button" data-room-game="pattern" class="room-game-btn py-2 px-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-slate-900 text-slate-300 truncate">⚡ الگو نوری</button>
+        </div>
+        <div id="room-game-badge" class="hidden text-center py-2.5 px-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">🧠 کوییز</div>
+
+        <!-- لیست اعضای اتاق + وضعیت اتصال + آماده‌باش + امتیاز تجمعی + اخراج -->
+        <div class="surface-card rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span id="room-players-count" class="text-xs font-black text-slate-200">بازیکنان (۱/۸)</span>
+            <button id="room-reset-scores-btn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-[11px] font-black transition active:scale-95">🔄 ریست امتیاز</button>
+          </div>
+          <div id="online-room-players-list" class="space-y-1.5 max-h-[34dvh] overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- دکمه‌های پایین اتاق -->
+      <div class="space-y-2 pb-1">
+        <div id="room-host-controls" class="hidden space-y-2">
+          <button id="room-add-bot-btn" type="button" class="w-full py-2.5 px-4 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-amber-300 font-black text-xs transition active:scale-95">
+            🤖 افزودن ربات
+          </button>
+          <button id="room-start-game-btn" type="button" disabled class="w-full py-4 px-4 rounded-2xl bg-gradient-to-l from-emerald-500 to-cyan-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] disabled:opacity-40">
+            🚀 شروع بازی
+          </button>
+        </div>
+        <div id="room-guest-waiting-msg" class="hidden space-y-2">
+          <button id="room-guest-ready-btn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-l from-emerald-500 to-cyan-500 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/20 transition active:scale-[0.98]">
+            ✋ اعلام آمادگی
+          </button>
+          <div class="text-center text-[11px] font-bold text-slate-400 animate-pulse">⏳ منتظر شروع مسابقه توسط میزبان...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ۲. صفحه اصلی بازی (تمیز و متمرکز) ==================== -->
+    <section id="game-screen" class="hidden flex-1 flex flex-col justify-between gap-2.5">
+      <div class="space-y-2.5">
+        <!-- نوار بالای فوق‌مینیمال -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span id="round-badge" class="text-xs font-black px-3 py-1.5 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/35">راند ۱</span>
+            <span id="hud-game-pill" class="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800">🧠 کوییز</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="game-sound-btn" type="button" aria-label="صدا" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-sm transition">🔊</button>
+            <button id="quit-game-btn" type="button" aria-label="خروج" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-rose-950 border border-slate-700 text-slate-300 hover:text-rose-300 flex items-center justify-center text-xs font-black transition">✕</button>
+          </div>
+        </div>
+
+        <!-- نوار ترتیب نوبت این راند -->
+        <div id="players-status-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+        <!-- کارت اصلی تایمر بمب و نوبت فعلی (بزرگ و کاملاً واضح) -->
+        <div id="bomb-timer-card" class="surface-card rounded-2xl p-3.5 border border-slate-700/80 space-y-2.5 transition-all">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div id="turn-avatar" class="w-12 h-12 rounded-2xl bg-cyan-500/15 border-2 border-cyan-400/50 flex items-center justify-center text-2xl shrink-0 transition-all">🦁</div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span id="turn-player-name" class="text-base font-black text-white truncate">بازیکن ۱</span>
+                  <span id="bot-thinking-pill" class="hidden text-[10px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 animate-pulse">🤖</span>
+                </div>
+                <div id="online-turn-banner" class="inline-flex items-center gap-1 text-xs font-black mt-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                  🎯 نوبت شماست!
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="pass-bomb-btn" type="button" class="h-11 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-black flex items-center gap-1 transition active:scale-95 disabled:opacity-25 disabled:pointer-events-none">
+                <span>⚡</span><span>پاس</span>
+              </button>
+              <div class="relative flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 h-11">
+                <span id="bomb-icon" class="text-lg">💣</span>
+                <span id="timer-text" class="text-2xl font-black tabular-nums text-emerald-400 leading-none">30</span>
+                <span id="bonus-time-badge" class="hidden absolute -top-2.5 -left-1 px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black shadow animate-pop">۳s</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div id="timer-progress-bar" class="h-full bg-gradient-to-l from-emerald-400 to-cyan-400 transition-all duration-300" style="width: 100%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ناحیه مرکزی بازی (۶ بازی) -->
+      <div class="flex-1 flex flex-col justify-center py-1">
+
+        <!-- ۱. کوییز -->
+        <div id="view-quiz" class="hidden flex flex-col gap-3">
+          <div class="surface-card rounded-2xl p-4 sm:p-5 text-right space-y-2.5">
+            <span id="quiz-category-badge" class="inline-block text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300">🌍 جغرافیا</span>
+            <h2 id="quiz-question-text" class="text-base sm:text-lg font-black text-white leading-relaxed min-h-[3.2rem]">...</h2>
+          </div>
+          <div id="quiz-options-grid" class="grid grid-cols-1 gap-2"></div>
+        </div>
+
+        <!-- ۲. بمب کلمات -->
+        <div id="view-words" class="hidden flex flex-col gap-2.5">
+          <div class="surface-card rounded-2xl p-4 text-center space-y-3">
+            <div class="flex items-center justify-between">
+              <div id="word-chain-list" class="flex items-center flex-wrap gap-1.5"></div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span id="word-lives-badge" class="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 font-black text-xs">❤️❤️❤️</span>
+                <button id="word-hint-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 font-black text-xs transition active:scale-95 disabled:opacity-30">💡</button>
+              </div>
+            </div>
+
+            <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span id="word-required-letter" class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 font-black text-3xl flex items-center justify-center shadow-lg shrink-0">خ</span>
+                <div class="text-right">
+                  <div class="text-[11px] text-slate-400 font-bold">موضوع</div>
+                  <div id="word-required-category" class="text-base font-black text-cyan-300 mt-0.5">🍎 میوه و غذا</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="word-inline-alert" class="hidden text-xs font-bold px-3 py-2 rounded-xl">
+              <span id="word-inline-alert-text" class="truncate"></span>
+              <button id="word-suggest-btn" type="button" class="hidden px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-black shrink-0">+ پیشنهاد کلمه</button>
+            </div>
+
+            <form id="word-form" class="flex items-center gap-2" autocomplete="off">
+              <input id="word-input" type="text" dir="rtl" placeholder="کلمه را بنویسید..." class="flex-1 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-4 py-3.5 text-base font-bold text-white outline-none transition" />
+              <button id="word-submit-btn" type="submit" class="px-5 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shrink-0 transition active:scale-95">ثبت</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- ۳. ریاضی انفجاری -->
+        <div id="view-math" class="hidden flex flex-col gap-2.5">
+          <div class="surface-card rounded-2xl p-4 text-center space-y-2">
+            <div id="math-expression" dir="ltr" class="text-4xl font-black text-white tracking-wider py-2">12 + 7 = ?</div>
+            <div id="math-input-display" dir="ltr" class="w-full h-14 rounded-xl bg-slate-950 border-2 border-slate-700 flex items-center justify-center text-3xl font-black text-cyan-300 tracking-widest">
+              <span class="text-slate-600 text-sm font-bold">پاسخ</span>
+            </div>
+          </div>
+
+          <div id="math-numpad" class="grid grid-cols-3 gap-2" dir="ltr">
+            <button type="button" data-key="1" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">1</button>
+            <button type="button" data-key="2" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">2</button>
+            <button type="button" data-key="3" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">3</button>
+            <button type="button" data-key="4" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">4</button>
+            <button type="button" data-key="5" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">5</button>
+            <button type="button" data-key="6" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">6</button>
+            <button type="button" data-key="7" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">7</button>
+            <button type="button" data-key="8" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">8</button>
+            <button type="button" data-key="9" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">9</button>
+            <button type="button" data-key="clear" class="numpad-btn py-3.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-sm font-black text-rose-300 active:scale-95 transition">پاک</button>
+            <button type="button" data-key="0" class="numpad-btn py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xl font-black text-white active:scale-95 transition">0</button>
+            <button type="button" data-key="back" class="numpad-btn py-3.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-lg font-black text-amber-300 active:scale-95 transition">⌫</button>
+            <button type="button" data-key="submit" class="numpad-btn col-span-3 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-base font-black active:scale-95 transition">تایید ✓</button>
+          </div>
+        </div>
+
+        <!-- ۴. تله رنگ‌ها -->
+        <div id="view-stroop" class="hidden flex flex-col gap-3.5">
+          <div class="surface-card rounded-3xl p-4 text-center space-y-2.5">
+            <div id="stroop-instruction" class="inline-block px-5 py-2 rounded-full text-sm sm:text-base font-black border">
+              🎨 رنگ کلمه
+            </div>
+            <div class="py-1 flex items-center justify-center">
+              <canvas id="stroop-canvas" width="360" height="140" class="w-full max-w-[350px] h-[135px] block"></canvas>
+            </div>
+          </div>
+          <div id="stroop-buttons" class="grid grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- ۵. جاسوس کلمات -->
+        <div id="view-spy" class="hidden flex flex-col gap-3.5">
+          <div class="surface-card rounded-3xl p-4 text-center space-y-2">
+            <span class="inline-block px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-xs font-black">
+              🕵️ جاسوس کلمات
+            </span>
+            <h2 id="spy-hint-badge" class="text-sm sm:text-base font-black text-white">
+              کدام کلمه با ۳ تای دیگر هم‌خانواده نیست؟
+            </h2>
+          </div>
+          <div id="spy-options-grid" class="grid grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- ۶. الگو نوری -->
+        <div id="view-pattern" class="hidden flex flex-col gap-3">
+          <div class="surface-card rounded-3xl p-4 text-center space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span id="pattern-status-badge" class="inline-block px-3.5 py-1.5 rounded-full text-xs font-black bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">
+                👀 ترتیب روشن شدن را به خاطر بسپار!
+              </span>
+              <div id="pattern-progress-dots" class="flex items-center gap-1.5 px-2"></div>
+            </div>
+
+            <div id="pattern-grid" class="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto w-full pt-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- نوار واکنش‌های ایموجی زنده تماشاگران -->
+      <div id="reactions-bar" class="hidden flex items-center justify-center gap-2 pb-1">
+        <button type="button" data-reaction="😱" class="w-11 h-11 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-xl flex items-center justify-center transition active:scale-90">😱</button>
+        <button type="button" data-reaction="🔥" class="w-11 h-11 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-xl flex items-center justify-center transition active:scale-90">🔥</button>
+        <button type="button" data-reaction="😂" class="w-11 h-11 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-xl flex items-center justify-center transition active:scale-90">😂</button>
+        <button type="button" data-reaction="💣" class="w-11 h-11 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-xl flex items-center justify-center transition active:scale-90">💣</button>
+      </div>
+    </section>
+
+    <!-- ==================== ۳. اورلی شمارش معکوس بزرگ شروع بازی (۴ ثانیه) ==================== -->
+    <div id="start-countdown-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-lg flex flex-col items-center justify-center p-6 text-center">
+      <div id="start-countdown-game" class="px-4 py-1.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-sm font-black mb-5">
+        🧠 کوییز
+      </div>
+      <div id="start-countdown-num" class="text-[7.5rem] sm:text-[9rem] leading-none font-black text-white drop-shadow-[0_0_35px_rgba(56,189,248,0.65)] animate-countdown">
+        ۴
+      </div>
+    </div>
+
+    <!-- توست بازخورد سریع -->
+    <div id="feedback-toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl font-black text-xs shadow-xl flex items-center gap-1.5 whitespace-nowrap">
+      <span id="feedback-toast-text"></span>
+    </div>
+
+    <!-- ==================== ۴. مودال قوانین کامل و استاندارد ==================== -->
+    <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-sm max-h-[88dvh] surface-card rounded-3xl p-5 border border-slate-700/90 shadow-2xl animate-pop flex flex-col gap-3.5">
+        <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+          <h3 class="text-base font-black text-white flex items-center gap-1.5"><span>📜</span><span>قوانین و راهنمای آرنا بقا</span></h3>
+          <button id="close-rules-btn" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto space-y-2.5 text-xs text-slate-300 leading-relaxed pl-1">
+          <div class="p-2.5 rounded-2xl bg-slate-950/75 border border-slate-800/80 space-y-1">
+            <div class="font-black text-cyan-300">💣 قانون بمب ۳۰ ثانیه‌ای</div>
+            <p class="text-slate-300">در هر راند یک بمب ۳۰ ثانیه‌ای فعال می‌شود و بین بازیکنان می‌چرخد. زمان بین نوبت‌ها ریست نمی‌شود؛ هر کس هنگام انفجار بمب نوبتش باشد یا پاسخ غلط بدهد، از آن راند حذف می‌شود.</p>
+          </div>
+
+          <div class="p-2.5 rounded-2xl bg-slate-950/75 border border-slate-800/80 space-y-1">
+            <div class="font-black text-emerald-300">⏱️ قانون ۳ ثانیه طلایی</div>
+            <p class="text-slate-300">اگر هنگام پاس دادن بمب به نفر بعدی کمتر از ۳ ثانیه زمان باقی مانده باشد، تایمر به‌طور خودکار روی <b>۳ ثانیه</b> تنظیم می‌شود تا نفر بعدی فرصت واکنش داشته باشد.</p>
+          </div>
+
+          <div class="p-2.5 rounded-2xl bg-slate-950/75 border border-slate-800/80 space-y-1">
+            <div class="font-black text-amber-300">🎲 چرخش تصادفی و ابزارها</div>
+            <p class="text-slate-300">ترتیب نوبت‌ها در شروع هر راند کاملاً تصادفی چیده می‌شود. هر بازیکن در کل مسابقه فقط یک‌بار می‌تواند با دکمه <b>«⚡ پاس»</b> بمب را بدون پاسخ به نفر بعدی منتقل کند.</p>
+          </div>
+
+          <div class="p-2.5 rounded-2xl bg-slate-950/75 border border-slate-800/80 space-y-1">
+            <div class="font-black text-indigo-300">🎮 قوانین شش چالش آرنا</div>
+            <ul class="space-y-1 text-slate-300 list-disc pr-4">
+              <li><b>کوییز و رنگ‌ها:</b> انتخاب گزینه اشتباه باعث حذف فوری در همان راند می‌شود.</li>
+              <li><b>کلمات:</b> هر راند ۳ جان دارید؛ کلمه تکراری یا نامعتبر ۱ جان و ۲ ثانیه از زمان کم می‌کند.</li>
+              <li><b>ریاضی:</b> پس از وارد کردن عدد، حتماً دکمه <b>«تایید ✓»</b> را بزنید.</li>
+              <li><b>جاسوس کلمات:</b> بین ۴ کلمه، کلمه‌ای که با بقیه هم‌خانواده نیست را پیدا کنید.</li>
+              <li><b>الگو نوری:</b> ترتیب روشن شدن خانه‌های ۳×۳ را به خاطر بسپارید و همان ترتیب را لمس کنید.</li>
+            </ul>
+          </div>
+
+          <div class="p-2.5 rounded-2xl bg-slate-950/75 border border-slate-800/80 space-y-1">
+            <div class="font-black text-rose-300">🏆 رده‌بندی و امتیازدهی</div>
+            <p class="text-slate-300">در رقابت‌های ۴ نفره به بالا، نفرات اول تا سوم به ترتیب <b>۱۰۰، ۵۰ و ۳۰</b> امتیاز می‌گیرند. در بازی‌های ۲ و ۳ نفره فقط نفر اول <b>۱۰۰ امتیاز</b> کسب می‌کند.</p>
+          </div>
+        </div>
+
+        <button id="rules-ok-btn" type="button" class="w-full py-2.5 rounded-xl bg-gradient-to-l from-emerald-500 to-cyan-500 text-slate-950 font-black text-sm shrink-0">متوجه شدم</button>
+      </div>
+    </div>
+
+    <!-- ==================== ۴.۵ مودال دعوت دوستان ==================== -->
+    <div id="invite-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-sm surface-card rounded-3xl p-5 border border-cyan-500/40 shadow-2xl animate-pop space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-black text-white">🤝 دعوت دوستان</h3>
+          <button id="close-invite-btn" type="button" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <input id="invite-link-preview" type="text" readonly dir="ltr" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 outline-none" />
+          <button id="copy-invite-btn" type="button" class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-xs font-black text-white shrink-0">📋</button>
+        </div>
+
+        <button id="send-telegram-invite-btn" type="button" class="w-full py-3 rounded-2xl bg-[#2aabee] hover:bg-sky-400 text-slate-950 font-black text-sm transition active:scale-[0.98]">
+          ✈️ ارسال در تلگرام
+        </button>
+
+        <details class="bg-slate-950/70 border border-slate-800 rounded-2xl p-2.5">
+          <summary class="text-[11px] font-bold text-slate-400 cursor-pointer">⚙️ تنظیم ربات</summary>
+          <div class="mt-2 space-y-2">
+            <div class="grid grid-cols-2 gap-1.5" dir="ltr">
+              <input id="cfg-bot-username" type="text" placeholder="BotUsername" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+              <input id="cfg-app-shortname" type="text" placeholder="play" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <button id="save-bot-cfg-btn" type="button" class="w-full py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-black">ذخیره</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- ==================== ۴.۶ مودال جدول امتیازات (۶ بازی) ==================== -->
+    <div id="leaderboard-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+      <div class="w-full max-w-md max-h-[90dvh] surface-card rounded-3xl p-4 border border-amber-400/35 shadow-2xl animate-pop flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-black text-white">🏆 جدول امتیازات</h3>
+          <div class="flex items-center gap-1.5">
+            <button id="open-reset-confirm-btn" type="button" class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 text-xs text-rose-300">🗑️</button>
+            <button id="close-leaderboard-btn" type="button" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <button type="button" data-scope="global" class="lb-scope-btn py-1.5 rounded-lg text-xs font-black bg-cyan-500/20 text-cyan-300">🌍 لیگ آرنا</button>
+          <button type="button" data-scope="local" class="lb-scope-btn py-1.5 rounded-lg text-xs font-bold text-slate-400">👥 بازیکنان</button>
+        </div>
+
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <button type="button" data-filter="all" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-black bg-amber-500/20 text-amber-300 shrink-0">همه</button>
+          <button type="button" data-filter="quiz" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">🧠 کوییز</button>
+          <button type="button" data-filter="words" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">🔤 کلمات</button>
+          <button type="button" data-filter="math" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">🔢 ریاضی</button>
+          <button type="button" data-filter="stroop" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">🎨 رنگ‌ها</button>
+          <button type="button" data-filter="spy" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">🕵️ جاسوس</button>
+          <button type="button" data-filter="pattern" class="lb-filter-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-900 text-slate-400 shrink-0">⚡ الگو</button>
+        </div>
+
+        <div id="lb-podium" class="grid grid-cols-3 gap-1.5 items-end"></div>
+        <div id="lb-list" class="flex-1 overflow-y-auto space-y-1.5 min-h-[120px] max-h-[34dvh]"></div>
+        <div id="lb-my-card" class="bg-slate-950 border border-cyan-500/40 rounded-2xl p-2.5 space-y-1.5"></div>
+      </div>
+    </div>
+
+    <!-- مودال تایید عمومی -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-xs surface-card rounded-3xl p-5 border border-rose-500/40 text-center space-y-3 animate-pop">
+        <div id="confirm-modal-icon" class="text-3xl">⚠️</div>
+        <h4 id="confirm-modal-title" class="text-base font-black text-white">تایید عملیات</h4>
+        <p id="confirm-modal-desc" class="text-xs text-slate-300"></p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="confirm-modal-cancel" type="button" class="py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold">انصراف</button>
+          <button id="confirm-modal-ok" type="button" class="py-2.5 rounded-xl bg-rose-500 text-white text-xs font-black">تایید</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ۵. مودال پایان راند (شمارش معکوس ۶ ثانیه‌ای خودکار) ==================== -->
+    <div id="round-end-modal" class="hidden fixed inset-0 z-50 bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-sm surface-card rounded-3xl p-5 border border-rose-500/40 shadow-2xl animate-pop text-center space-y-3.5">
+        <div>
+          <div id="elim-avatar" class="w-16 h-16 mx-auto rounded-2xl bg-rose-500/15 border-2 border-rose-500/50 flex items-center justify-center text-4xl mb-2">💥</div>
+          <h3 id="elim-title" class="text-xl font-black text-white">بازیکن حذف شد</h3>
+          <p id="elim-reason" class="text-xs text-rose-300 font-bold mt-1">...</p>
+        </div>
+
+        <div id="elim-answer-box" class="bg-slate-950 border border-slate-800 rounded-2xl p-3">
+          <div class="text-[11px] font-bold text-emerald-400">پاسخ صحیح</div>
+          <div id="elim-correct-answer" class="text-base font-black text-white mt-0.5">...</div>
+        </div>
+
+        <div id="survivors-list-modal" class="flex flex-wrap justify-center gap-1.5"></div>
+
+        <div class="pt-1">
+          <div class="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-cyan-500/15 border border-cyan-400/40">
+            <span id="next-round-preview" class="text-xs font-black text-cyan-200">راند بعدی</span>
+            <span id="round-end-countdown" class="text-2xl font-black text-cyan-300 tabular-nums">۶</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ۶. صفحه قهرمانی و نتایج (شمارش معکوس ۲۰ ثانیه‌ای بی‌صدا) ==================== -->
+    <section id="victory-screen" class="hidden flex-1 flex flex-col justify-between gap-3 py-1 animate-pop">
+      <div class="surface-card rounded-3xl p-5 text-center border border-amber-400/40 shadow-2xl space-y-3.5">
+        <div class="w-24 h-24 mx-auto rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 p-0.5 shadow-xl animate-trophy">
+          <div id="winner-avatar" class="w-full h-full bg-slate-950 rounded-[22px] flex items-center justify-center text-5xl">👑</div>
+        </div>
+
+        <div>
+          <h2 id="winner-name" class="text-2xl font-black text-white">قهرمان</h2>
+          <div id="winner-subtitle" class="text-xs font-black text-amber-300 mt-1">👑 +۱۰۰ امتیاز</div>
+        </div>
+
+        <div id="final-standings-list" class="space-y-1.5 max-h-[34dvh] overflow-y-auto text-right"></div>
+
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-xs font-bold text-slate-300">
+          <span>بازگشت به اتاق تا</span>
+          <span id="victory-countdown" class="text-base font-black text-cyan-400 tabular-nums">۲۰</span>
+          <span>ثانیه</span>
+        </div>
+      </div>
+
+      <div class="space-y-2 pb-1">
+        <button id="play-again-btn" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-l from-emerald-500 to-cyan-500 text-slate-950 font-black text-base shadow-lg active:scale-[0.98] transition">
+          🚪 بازگشت به اتاق
+        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="victory-reset-scores-btn" type="button" class="hidden py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 font-black text-xs active:scale-95 transition">
+            🔄 ریست امتیاز اتاق
+          </button>
+          <button id="share-result-btn" type="button" class="col-span-2 py-2.5 rounded-xl bg-[#2aabee] text-slate-950 font-black text-xs active:scale-95 transition">
+            📤 اشتراک نتیجه
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-50 hidden"></canvas>
+  </div>
+
+  <!-- اسکریپت محافظ ضدقفل صفحه لودینگ و تشخیص خطای بارگذاری ماژول‌ها -->
+  <script>
+    (function () {
+      window.__ARENA_BOOTED__ = false;
+      var hasBootError = false;
+
+      function showBootDiagnostic(msg) {
+        hasBootError = true;
+        var box = document.getElementById('boot-error-box');
+        var status = document.getElementById('splash-status-text');
+        if (status) status.textContent = 'خطا در بارگذاری فایل‌های برنامه';
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = msg;
+        }
+      }
+
+      if (window.location.protocol === 'file:') {
+        showBootDiagnostic(
+          '⚠️ مرورگر اجازه اجرای ماژول‌ها را از مسیر <code dir="ltr">file://</code> نمی‌دهد.<br>' +
+          'برای تست روی کامپیوتر از <b>VS Code Live Server</b> یا دستور <code dir="ltr" class="text-cyan-300">python -m http.server 8080</code> استفاده کنید، یا پروژه را روی <b>GitHub Pages</b> قرار دهید.'
+        );
+        return;
+      }
+
+      window.addEventListener('error', function (e) {
+        if (window.__ARENA_BOOTED__) return;
+        var src = (e && e.target && (e.target.src || e.target.href)) || '';
+        if (src) {
+          showBootDiagnostic('⚠️ فایل زیر پیدا نشد یا لود نشد:<br><code dir="ltr" class="text-amber-300 break-all">' + src + '</code>');
+          return;
+        }
+        if (e && e.message) {
+          var fileInfo = (e.filename)
+            ? '<br>فایل: <code dir="ltr" class="text-cyan-300 break-all">' + e.filename + (e.lineno ? ':' + e.lineno : '') + '</code>'
+            : '';
+          showBootDiagnostic('⚠️ خطای اجرا:<br><code dir="ltr" class="text-amber-300 break-all">' + e.message + '</code>' + fileInfo);
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (e) {
+        if (window.__ARENA_BOOTED__) return;
+        var reason = (e && e.reason && (e.reason.message || String(e.reason))) || 'خطای نامشخص';
+        showBootDiagnostic('⚠️ خطای ماژول:<br><code dir="ltr" class="text-amber-300 break-all">' + reason + '</code>');
+      });
+
+      setTimeout(function () {
+        if (window.__ARENA_BOOTED__ || hasBootError) return;
+        var splash = document.getElementById('splash-screen');
+        if (splash) splash.remove();
+      }, 2600);
+    })();
+  </script>
+
+  <!-- نقطه ورود اصلی برنامه (ماژولار) -->
+<script type="module" src="./js/main.js?v=2026"></script>
+</body>
+</html>
