@@ -1,4 +1,4 @@
-// ==================== منطق بازی کوییز (بارگذاری part1..5.json + بانک داخلی گسترده در صورت عدم دسترسی به فایل‌ها) ====================
+// ==================== منطق بازی کوییز (بارگذاری ۵۰۰ سؤال از data/quiz/part1..5.json) ====================
 import {
   GAME_MODES,
   INPUT_GUARD_MS,
@@ -8,39 +8,14 @@ import {
   generateUniqueId
 } from '../config.js';
 import { state } from '../state.js';
-import { shuffleArray } from '../core/RoundManager.js';
-import { sfx } from '../audio.js';
-import { haptic } from '../telegram.js';
+import { shuffleArray } from '../core/roundManager.js';
 
 let quizAnswerCallback = null;
 let quizGuardUntil = 0;
 
-// بانک داخلی گسترده کوییز (وقتی part1..5.json در دسترس باشد، آن‌ها در اولویت اول قرار می‌گیرند)
 const BUILTIN_QUIZ_QUESTIONS = [
   { id: 'b1', category: '🌍 جغرافیا', difficulty: 'easy', question: 'طولانی‌ترین رودخانه ایران کدام است؟', options: ['کارون', 'سفیدرود', 'زاینده‌رود', 'اترک'], correctIndex: 0 },
-  { id: 'b2', category: '🌍 جغرافیا', difficulty: 'easy', question: 'پایتخت کشور ژاپن کدام شهر است؟', options: ['توکیو', 'کیوتو', 'اوزاکا', 'سئول'], correctIndex: 0 },
-  { id: 'b3', category: '🔭 نجوم', difficulty: 'easy', question: 'بزرگ‌ترین سیاره منظومه شمسی کدام است؟', options: ['مشتری', 'زحل', 'اورانوس', 'نپتون'], correctIndex: 0 },
-  { id: 'b4', category: '🔭 نجوم', difficulty: 'easy', question: 'نزدیک‌ترین ستاره به زمین کدام است؟', options: ['خورشید', 'شباهنگ', 'قطبی', 'آلفا قنطورس'], correctIndex: 0 },
-  { id: 'b5', category: '🧪 علوم', difficulty: 'easy', question: 'نماد شیمیایی طلا چیست؟', options: ['Au', 'Ag', 'Fe', 'Cu'], correctIndex: 0 },
-  { id: 'b6', category: '🧪 علوم', difficulty: 'easy', question: 'فرمول شیمیایی آب چیست؟', options: ['H2O', 'CO2', 'O2', 'NaCl'], correctIndex: 0 },
-  { id: 'b7', category: '📚 ادبیات', difficulty: 'easy', question: 'سراینده شاهنامه کیست؟', options: ['فردوسی', 'حافظ', 'سعدی', 'نظامی'], correctIndex: 0 },
-  { id: 'b8', category: '📚 ادبیات', difficulty: 'easy', question: 'نویسنده گلستان و بوستان کیست؟', options: ['سعدی', 'مولانا', 'خیام', 'عطار'], correctIndex: 0 },
-  { id: 'b9', category: '⚽ ورزش', difficulty: 'easy', question: 'هر تیم فوتبال در زمین چند بازیکن اصلی دارد؟', options: ['۱۱ نفر', '۱۰ نفر', '۹ نفر', '۱۲ نفر'], correctIndex: 0 },
-  { id: 'b10', category: '⚽ ورزش', difficulty: 'easy', question: 'مسابقات المپیک هر چند سال یک‌بار برگزار می‌شود؟', options: ['۴ سال', '۲ سال', '۳ سال', '۵ سال'], correctIndex: 0 },
-  { id: 'b11', category: '🏛️ تاریخ', difficulty: 'medium', question: 'پایتخت هخامنشیان در فصل بهار و تابستان کدام شهر بود؟', options: ['تخت جمشید', 'شوش', 'همدان', 'ری'], correctIndex: 0 },
-  { id: 'b12', category: '🏛️ تاریخ', difficulty: 'medium', question: 'دیوار بزرگ چین در کدام کشور قرار دارد؟', options: ['چین', 'مغولستان', 'کره جنوبی', 'ویتنام'], correctIndex: 0 },
-  { id: 'b13', category: '💻 فناوری', difficulty: 'medium', question: 'مخفف HTML چیست؟', options: ['HyperText Markup Language', 'High Transfer Main Link', 'Hyperlink Text Mode Language', 'Home Tool Markup Language'], correctIndex: 0 },
-  { id: 'b14', category: '💻 فناوری', difficulty: 'medium', question: 'هر بایت معادل چند بیت است؟', options: ['۸ بیت', '۴ بیت', '۱۶ بیت', '۱۰ بیت'], correctIndex: 0 },
-  { id: 'b15', category: '🌿 زیست‌شناسی', difficulty: 'medium', question: 'کدام اندام بدن انسان خون را پمپاژ می‌کند؟', options: ['قلب', 'شش', 'کبد', 'کلیه'], correctIndex: 0 },
-  { id: 'b16', category: '🌿 زیست‌شناسی', difficulty: 'medium', question: 'گیاهان برای فتوسنتز کدام گاز را جذب می‌کنند؟', options: ['دی‌اکسید کربن', 'اکسیژن', 'نیتروژن', 'هیدروژن'], correctIndex: 0 },
-  { id: 'b17', category: '🌍 جغرافیا', difficulty: 'medium', question: 'عمیق‌ترین اقیانوس جهان کدام است؟', options: ['آرام', 'اطلس', 'هند', 'منجمد شمالی'], correctIndex: 0 },
-  { id: 'b18', category: '🌍 جغرافیا', difficulty: 'medium', question: 'بزرگ‌ترین کشور جهان از نظر مساحت کدام است؟', options: ['روسیه', 'کانادا', 'چین', 'آمریکا'], correctIndex: 0 },
-  { id: 'b19', category: '🧪 علوم', difficulty: 'hard', question: 'سخت‌ترین کانی طبیعی شناخته شده چیست؟', options: ['الماس', 'کوارتز', 'توپاز', 'فلوریت'], correctIndex: 0 },
-  { id: 'b20', category: '🧪 علوم', difficulty: 'hard', question: 'سرعت نور در خلأ تقریباً چقدر است؟', options: ['۳۰۰ هزار کیلومتر بر ثانیه', '۱۵۰ هزار کیلومتر بر ثانیه', '۳۰ هزار کیلومتر بر ثانیه', '۱ میلیون کیلومتر بر ثانیه'], correctIndex: 0 },
-  { id: 'b21', category: '🔭 نجوم', difficulty: 'hard', question: 'کدام سیاره بیشترین تعداد قمر تاییدشده را دارد؟', options: ['زحل', 'عطارد', 'زهره', 'مریخ'], correctIndex: 0 },
-  { id: 'b22', category: '📚 ادبیات', difficulty: 'hard', question: 'مثنوی معنوی اثر کیست؟', options: ['مولانا', 'حافظ', 'سعدی', 'خاقانی'], correctIndex: 0 },
-  { id: 'b23', category: '🎬 هنر و سینما', difficulty: 'hard', question: 'فیلم «جدایی نادر از سیمین» ساخته کیست؟', options: ['اصغر فرهادی', 'عباس کیارستمی', 'مجید مجیدی', 'بهرام بیضایی'], correctIndex: 0 },
-  { id: 'b24', category: '🧠 اطلاعات عمومی', difficulty: 'hard', question: 'چند ضلعی با هشت ضلع چه نام دارد؟', options: ['هشت‌ضلعی', 'هفت‌ضلعی', 'شش‌ضلعی', 'ده‌ضلعی'], correctIndex: 0 }
+  { id: 'b2', category: '🔭 نجوم', difficulty: 'easy', question: 'بزرگ‌ترین سیاره منظومه شمسی کدام است؟', options: ['مشتری', 'زحل', 'اورانوس', 'نپتون'], correctIndex: 0 }
 ];
 
 function normalizeText(text) {
@@ -55,32 +30,59 @@ function normalizeText(text) {
 function resolveCorrectOptionIndex(rawItem, opts) {
   const normOpts = opts.map(normalizeText);
 
-  if (Number.isInteger(rawItem?.correctIndex) && rawItem.correctIndex >= 0 && rawItem.correctIndex < opts.length) {
-    return rawItem.correctIndex;
-  }
+  // بررسی تمام کلیدهای رایج عددی (0 تا 3) برای اندیس پاسخ صحیح
+  const numericCandidates = [
+    rawItem?.correctIndex,
+    rawItem?.correct_index,
+    rawItem?.answerIndex,
+    rawItem?.answer_index,
+    rawItem?.ans,
+    rawItem?.a,
+    rawItem?.answer,
+    rawItem?.correct,
+    rawItem?.correctOption,
+    rawItem?.idx,
+    rawItem?.index
+  ];
 
-  if (typeof rawItem?.correctIndex === 'string' && rawItem.correctIndex.trim() !== '') {
-    const parsedNum = Number(rawItem.correctIndex);
-    if (Number.isInteger(parsedNum) && parsedNum >= 0 && parsedNum < opts.length) {
-      return parsedNum;
+  for (const val of numericCandidates) {
+    if (val === undefined || val === null || val === '') continue;
+    if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val < opts.length) {
+      return val;
     }
-    const matchedByStr = normOpts.findIndex((o) => o === normalizeText(rawItem.correctIndex));
-    if (matchedByStr >= 0) return matchedByStr;
+    if (typeof val === 'string' && /^\s*\d+\s*$/.test(val)) {
+      const n = Number(val.trim());
+      if (Number.isInteger(n) && n >= 0 && n < opts.length) {
+        return n;
+      }
+    }
   }
 
-  const textAnswer = rawItem?.correct ?? rawItem?.answer ?? rawItem?.correctAnswer ?? '';
-  if (textAnswer !== '') {
-    const normAns = normalizeText(textAnswer);
+  // بررسی تطابق متنی پاسخ با گزینه‌ها یا حروف الف/ب/ج/د
+  const textCandidates = [
+    rawItem?.correct,
+    rawItem?.answer,
+    rawItem?.correctAnswer,
+    rawItem?.ans,
+    rawItem?.a,
+    rawItem?.correctIndex
+  ];
+
+  const letterMap = {
+    'الف': 0, 'ا': 0, 'ب': 1, 'ج': 2, 'د': 3,
+    'a': 0, 'b': 1, 'c': 2, 'd': 3,
+    '۱': 0, '۲': 1, '۳': 2, '۴': 3
+  };
+
+  for (const rawAns of textCandidates) {
+    if (rawAns === undefined || rawAns === null || rawAns === '') continue;
+    const normAns = normalizeText(rawAns);
     const exactMatch = normOpts.findIndex((o) => o === normAns);
     if (exactMatch >= 0) return exactMatch;
 
-    const letterMap = {
-      'الف': 0, 'ا': 0, 'ب': 1, 'ج': 2, 'د': 3,
-      '1': 0, '2': 1, '3': 2, '4': 3,
-      '۱': 0, '۲': 1, '۳': 2, '۴': 3
-    };
-    if (Object.prototype.hasOwnProperty.call(letterMap, normAns) && letterMap[normAns] < opts.length) {
-      return letterMap[normAns];
+    const lower = normAns.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(letterMap, lower) && letterMap[lower] < opts.length) {
+      return letterMap[lower];
     }
   }
 
@@ -90,37 +92,99 @@ function resolveCorrectOptionIndex(rawItem, opts) {
 function validateAndNormalizeQuizItem(rawItem, stableId) {
   if (!rawItem || typeof rawItem !== 'object') return null;
 
-  const qStr = String(rawItem.question ?? rawItem.q ?? rawItem.text ?? '').trim();
-  if (!qStr) return null;
+  // پشتیبانی کامل از ساختار آرایه‌ای فشرده (آرایه ۶تایی، ۵تایی یا تودرتو)
+  if (Array.isArray(rawItem)) {
+    const nestedOptIdx = rawItem.findIndex((el) => Array.isArray(el) && el.length >= 2);
+    if (nestedOptIdx >= 0) {
+      const optsArr = rawItem[nestedOptIdx];
+      const remaining = rawItem.filter((_, i) => i !== nestedOptIdx);
+      const numVal = remaining.find(
+        (v) =>
+          (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < optsArr.length) ||
+          (typeof v === 'string' && /^\s*[0-3]\s*$/.test(v))
+      );
+      const strVals = remaining
+        .filter((v) => typeof v === 'string' && !/^\s*[0-3]\s*$/.test(v))
+        .map((v) => v.trim())
+        .filter(Boolean);
+      const qVal = strVals.find((s) => s.includes('؟') || s.includes('?')) || strVals[0] || '';
+      const catVal = strVals.find((s) => s !== qVal) || '🧠 عمومی';
+      rawItem = {
+        question: qVal,
+        options: optsArr,
+        correctIndex: numVal !== undefined ? Number(numVal) : 0,
+        category: catVal
+      };
+    } else if (rawItem.length >= 6) {
+      const el0 = String(rawItem[0] ?? '').trim();
+      const el1 = String(rawItem[1] ?? '').trim();
+      const el5 = rawItem[5];
+      const lastIsIndex =
+        (typeof el5 === 'number' && Number.isInteger(el5) && el5 >= 0 && el5 <= 3) ||
+        (typeof el5 === 'string' && /^\s*[0-3]\s*$/.test(el5));
 
-  const rawOptions = Array.isArray(rawItem.options)
-    ? rawItem.options
-    : Array.isArray(rawItem.choices)
-    ? rawItem.choices
-    : null;
+      if (lastIsIndex) {
+        // فرمت: [سؤال، گزینه۰، گزینه۱، گزینه۲، گزینه۳، شماره_جواب]
+        rawItem = {
+          category: '🧠 عمومی',
+          question: el0,
+          options: [rawItem[1], rawItem[2], rawItem[3], rawItem[4]],
+          correctIndex: Number(el5)
+        };
+      } else if (el0.includes('؟') || el0.includes('?')) {
+        // فرمت: [سؤال، گزینه_صحیح، غلط۱، غلط۲، غلط۳، دسته‌بندی]
+        rawItem = {
+          category: String(el5 || '🧠 عمومی').trim(),
+          question: el0,
+          options: [rawItem[1], rawItem[2], rawItem[3], rawItem[4]],
+          correctIndex: 0
+        };
+      } else {
+        // فرمت: [دسته‌بندی، سؤال، گزینه_صحیح، غلط۱، غلط۲، غلط۳]
+        rawItem = {
+          category: el0 || '🧠 عمومی',
+          question: el1,
+          options: [rawItem[2], rawItem[3], rawItem[4], rawItem[5]],
+          correctIndex: 0
+        };
+      }
+    } else if (rawItem.length === 5) {
+      // فرمت: [سؤال، گزینه_صحیح، غلط۱، غلط۲، غلط۳]
+      rawItem = {
+        category: '🧠 عمومی',
+        question: String(rawItem[0] ?? '').trim(),
+        options: [rawItem[1], rawItem[2], rawItem[3], rawItem[4]],
+        correctIndex: 0
+      };
+    } else {
+      return null;
+    }
+  }
 
-  if (!rawOptions || rawOptions.length < 2) return null;
+  const qStr = String(
+    rawItem.question ?? rawItem.q ?? rawItem.text ?? rawItem.title ?? rawItem.prompt ?? ''
+  ).trim();
+
+  const rawOptions =
+    rawItem.options ?? rawItem.o ?? rawItem.opts ?? rawItem.choices ?? rawItem.answers;
+
+  if (!qStr || !Array.isArray(rawOptions) || rawOptions.length < 2) return null;
 
   const opts = rawOptions.slice(0, 4).map((o) => String(o ?? '').trim());
-  const normalizedOpts = opts.map(normalizeText);
-  if (normalizedOpts.some((o) => !o)) return null;
-  if (new Set(normalizedOpts).size < opts.length) return null;
+  if (opts.some((o) => !o)) return null;
 
   const resolvedIdx = resolveCorrectOptionIndex(rawItem, opts);
   if (resolvedIdx < 0 || resolvedIdx >= opts.length) return null;
 
   const validDiffs = ['easy', 'medium', 'hard'];
-  const difficulty = validDiffs.includes(rawItem.difficulty)
-    ? rawItem.difficulty
-    : stableId.startsWith('p1_') || stableId.startsWith('p2_')
-    ? 'easy'
-    : stableId.startsWith('p3_') || stableId.startsWith('p4_')
-    ? 'medium'
-    : 'hard';
+  const rawDiff = rawItem.difficulty ?? rawItem.diff ?? rawItem.d ?? rawItem.level;
+  const difficulty = validDiffs.includes(rawDiff) ? rawDiff : 'medium';
 
   return {
     stableId,
-    category: String(rawItem.category || rawItem.topic || '🧠 عمومی').trim(),
+    category: String(
+      rawItem.category ?? rawItem.cat ?? rawItem.c ?? rawItem.topic ?? rawItem.subject ?? '🧠 عمومی'
+    ).trim(),
     difficulty,
     question: qStr,
     options: opts,
@@ -128,45 +192,58 @@ function validateAndNormalizeQuizItem(rawItem, stableId) {
   };
 }
 
-// ... existing code ...
+function extractQuizArrayFromJson(parsedJson) {
+  if (Array.isArray(parsedJson)) return parsedJson;
+  if (!parsedJson || typeof parsedJson !== 'object') return null;
+  if (Array.isArray(parsedJson.questions)) return parsedJson.questions;
+  if (Array.isArray(parsedJson.items)) return parsedJson.items;
+  if (Array.isArray(parsedJson.data)) return parsedJson.data;
+  // اگر کلید دلخواه دیگری مثل part1 آرایه داشت
+  for (const val of Object.values(parsedJson)) {
+    if (Array.isArray(val) && val.length > 0) return val;
+  }
+  return null;
+}
+
 async function fetchQuizJsonWithFallback(partKey) {
   const candidateUrls = [
     new URL(`../../data/quiz/${partKey}.json`, import.meta.url).href,
     `./data/quiz/${partKey}.json`,
-    `data/quiz/${partKey}.json`,
-    `./survival-arena/data/quiz/${partKey}.json`
+    `/arena-baqa/data/quiz/${partKey}.json`,
+    `data/quiz/${partKey}.json`
   ];
 
+  const errors = [];
   for (const url of candidateUrls) {
     try {
-      const res = await fetch(url, { cache: 'default' });
-      if (!res.ok) continue;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) {
+        errors.push(`${res.status}`);
+        continue;
+      }
       const parsedJson = await res.json();
-      const list = Array.isArray(parsedJson)
-        ? parsedJson
-        : Array.isArray(parsedJson?.questions)
-        ? parsedJson.questions
-        : null;
+      const list = extractQuizArrayFromJson(parsedJson);
       if (list && list.length > 0) {
         return list;
       }
-    } catch (e) {}
+      errors.push('empty');
+    } catch (e) {
+      errors.push('err');
+    }
   }
+  state.dataCache.quizDebugError = errors.join('/');
   return null;
 }
 
 async function loadQuizPart(partNumber) {
   const partKey = `part${partNumber}`;
-  if (state.dataCache.quizLoadedParts[partKey]) {
-    return;
-  }
+  if (state.dataCache.quizLoadedParts[partKey]) return;
 
   const list = await fetchQuizJsonWithFallback(partKey);
   if (!list) return;
 
-  const seenQuestions = new Set(
-    state.dataCache.quizBank.map((q) => normalizeText(q.question))
-  );
+  const seenQuestions = new Set(state.dataCache.quizBank.map((q) => normalizeText(q.question)));
+  let addedCount = 0;
 
   list.forEach((item, idx) => {
     const stableId = `p${partNumber}_${idx}`;
@@ -178,19 +255,25 @@ async function loadQuizPart(partNumber) {
     seenQuestions.add(qNorm);
 
     state.dataCache.quizBank.push(validated);
+    addedCount++;
   });
 
+  if (addedCount === 0 && list.length > 0) {
+    const sampleKeys =
+      list[0] && typeof list[0] === 'object' ? Object.keys(list[0]).join(',') : typeof list[0];
+    state.dataCache.quizDebugError = `schema:${sampleKeys}`;
+    console.warn(`Quiz ${partKey} loaded ${list.length} items but 0 matched schema. Sample:`, list[0]);
+    return;
+  }
+
+  state.dataCache.quizDebugError = '';
   state.dataCache.quizBank.sort((a, b) => a.stableId.localeCompare(b.stableId));
   state.dataCache.quizLoadedParts[partKey] = true;
 }
 
 export async function ensureQuizDataLoaded() {
   const totalParts = GAME_MODES.quiz.totalParts || 5;
-  const tasks = [];
-  for (let p = 1; p <= totalParts; p++) {
-    tasks.push(loadQuizPart(p));
-  }
-  await Promise.all(tasks);
+  await Promise.all(Array.from({ length: totalParts }, (_, i) => loadQuizPart(i + 1)));
 
   if (state.dataCache.quizBank.length === 0) {
     BUILTIN_QUIZ_QUESTIONS.forEach((q) => {
@@ -199,15 +282,10 @@ export async function ensureQuizDataLoaded() {
     });
   }
 
-  return {
-    bankSize: state.dataCache.quizBank.length
-  };
+  return { bankSize: state.dataCache.quizBank.length };
 }
 
-export async function createQuizChallenge(
-  usedIds = [],
-  { round = 1, lastCategory = '' } = {}
-) {
+export async function createQuizChallenge(usedIds = [], { round = 1, lastCategory = '' } = {}) {
   await ensureQuizDataLoaded();
 
   const bank = state.dataCache.quizBank;
@@ -219,17 +297,9 @@ export async function createQuizChallenge(
     candidates = [...bank];
   }
 
-  const targetDiff = round <= 1 ? 'easy' : round === 2 ? 'medium' : 'hard';
-  const diffPool = candidates.filter((q) => q.difficulty === targetDiff);
-  if (diffPool.length >= 3) {
-    candidates = diffPool;
-  }
-
   if (lastCategory) {
     const differentCatPool = candidates.filter((q) => q.category !== lastCategory);
-    if (differentCatPool.length > 0) {
-      candidates = differentCatPool;
-    }
+    if (differentCatPool.length > 0) candidates = differentCatPool;
   }
 
   const chosen = candidates[Math.floor(Math.random() * candidates.length)] || bank[0];
@@ -244,26 +314,22 @@ export async function createQuizChallenge(
   const safeCorrectIndex = newCorrectIndex >= 0 ? newCorrectIndex : 0;
   const challengeId = generateUniqueId('quiz');
 
-  const publicChallenge = {
-    challengeId,
-    type: 'quiz',
-    questionId: chosen.stableId,
-    category: chosen.category,
-    difficulty: chosen.difficulty,
-    question: chosen.question,
-    options: shuffled.map((o) => o.text)
-  };
-
-  const answerKey = {
-    challengeId,
-    type: 'quiz',
-    correctIndex: safeCorrectIndex,
-    correctAnswer: shuffled[safeCorrectIndex]?.text || chosen.options[0]
-  };
-
   return {
-    publicChallenge,
-    answerKey,
+    publicChallenge: {
+      challengeId,
+      type: 'quiz',
+      questionId: chosen.stableId,
+      category: chosen.category,
+      difficulty: chosen.difficulty,
+      question: chosen.question,
+      options: shuffled.map((o) => o.text)
+    },
+    answerKey: {
+      challengeId,
+      type: 'quiz',
+      correctIndex: safeCorrectIndex,
+      correctAnswer: shuffled[safeCorrectIndex]?.text || chosen.options[0]
+    },
     category: chosen.category
   };
 }
@@ -294,7 +360,10 @@ export function renderQuizChallenge(
     quizGuardUntil = Date.now() + INPUT_GUARD_MS;
   }
 
-  if (catBadge) catBadge.textContent = challenge.category || '🧠 عمومی';
+  if (catBadge) {
+    const dbg = state.dataCache.quizDebugError ? ` (${state.dataCache.quizDebugError})` : '';
+    catBadge.textContent = `${challenge.category || '🧠 عمومی'}${dbg}`;
+  }
   if (qText) qText.textContent = challenge.question || '';
 
   const letters = ['۱', '۲', '۳', '۴'];
