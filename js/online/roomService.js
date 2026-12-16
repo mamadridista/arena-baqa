@@ -23,7 +23,7 @@ import {
   setOnReconnectRecoveryHandler
 } from './firebase.js';
 import { getSyncedNow } from '../core/timer.js';
-import { resolveEliminationPayload } from '../core/roundManager.js';
+import { resolveEliminationPayload } from '../core/RoundManager.js';
 
 const USER_VISITED_ROOMS_KEY = 'arena_baqa_user_rooms_v1';
 const ACTIVE_SESSION_ROOM_KEY = 'arena_baqa_active_room_v1';
