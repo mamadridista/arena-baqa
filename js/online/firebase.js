@@ -16,18 +16,22 @@ import {
   disableNetwork,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   collection,
   runTransaction,
+  writeBatch,
   serverTimestamp,
   query,
+  where,
   orderBy,
   limit,
   arrayUnion,
-  increment
+  increment,
+  deleteField
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 import { APP_ID, getFirebaseConfig } from '../config.js';
@@ -41,18 +45,22 @@ import {
 export {
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   collection,
   runTransaction,
+  writeBatch,
   serverTimestamp,
   query,
+  where,
   orderBy,
   limit,
   arrayUnion,
   increment,
+  deleteField,
   enableNetwork,
   disableNetwork
 };
@@ -82,6 +90,60 @@ export function getRoomDocRef(roomCode) {
     'data',
     'rooms',
     String(roomCode).toUpperCase()
+  );
+}
+
+export function getRoomPresenceCollectionRef(roomCode) {
+  return collection(
+    state.fb.db,
+    'artifacts',
+    APP_ID,
+    'public',
+    'data',
+    'rooms',
+    String(roomCode).toUpperCase(),
+    'presence'
+  );
+}
+
+export function getRoomPresenceDocRef(roomCode, uid) {
+  return doc(
+    state.fb.db,
+    'artifacts',
+    APP_ID,
+    'public',
+    'data',
+    'rooms',
+    String(roomCode).toUpperCase(),
+    'presence',
+    String(uid)
+  );
+}
+
+export function getRoomSecretsCollectionRef(roomCode) {
+  return collection(
+    state.fb.db,
+    'artifacts',
+    APP_ID,
+    'public',
+    'data',
+    'rooms',
+    String(roomCode).toUpperCase(),
+    'secrets'
+  );
+}
+
+export function getRoomSecretDocRef(roomCode, secretId = 'current_challenge') {
+  return doc(
+    state.fb.db,
+    'artifacts',
+    APP_ID,
+    'public',
+    'data',
+    'rooms',
+    String(roomCode).toUpperCase(),
+    'secrets',
+    String(secretId)
   );
 }
 
