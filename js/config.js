@@ -87,7 +87,7 @@ export const INPUT_GUARD_MS = 220;
 export const HEARTBEAT_INTERVAL_MS = 6000;
 export const RECONNECT_GRACE_MS = 18000;
 export const HOST_OFFLINE_GRACE_MS = 20000;
-export const GHOST_CLEANUP_MS = 45000;
+export const GHOST_CLEANUP_MS = 120000;
 export const OFFLINE_TIMEOUT_MS = HOST_OFFLINE_GRACE_MS;
 export const STALE_ROOM_MS = 30 * 60 * 1000;
 
