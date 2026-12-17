@@ -290,6 +290,38 @@ function scheduleAutoReconnect() {
   }, Math.round(delay));
 }
 
+// ==================== گزارش خطا و بازیابی شنونده‌های زنده (onSnapshot) از roomService ====================
+export function reportListenerError(err, source = 'listener') {
+  console.warn(`Firestore listener error (${source}):`, err?.code || err?.message || err);
+  const code = String(err?.code || err?.message || '');
+  const isNetworkIssue =
+    !navigator.onLine ||
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    code.includes('network-request-failed') ||
+    code.includes('NETWORK_TIMEOUT') ||
+    code.includes('aborted') ||
+    code.includes('cancelled');
+
+  if (isNetworkIssue) {
+    state.fb.ready = false;
+    state.fb.error = code || 'LISTENER_OFFLINE';
+    setOnlineConnectionUI('error', formatFirebaseErrorReason(err), false);
+    scheduleAutoReconnect();
+  }
+}
+
+export function reportListenerSuccess() {
+  if (!state.fb.ready && state.fb.db && state.myUid) {
+    state.fb.ready = true;
+    state.fb.error = null;
+    reconnectAttempts = 0;
+    clearReconnectTimer();
+    setOnlineConnectionUI('connected', 'متصل به سرور آنلاین', false);
+    notifyReconnectListeners();
+  }
+}
+
 // ==================== ریست سوکت شبکه Firestore (رفع قفل شدن پس از تغییر VPN) ====================
 async function resetFirestoreNetworkSocket(db) {
   if (!db) return;
