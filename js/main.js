@@ -36,7 +36,7 @@ import {
   computeNextTurnTransition,
   resolveEliminationPayload,
   applyMatchSnapshotToState
-} from './core/RoundManager.js';
+} from './core/roundManager.js';
 import {
   loadLocalLeaderboard,
   recordMatchResults,
