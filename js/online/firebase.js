@@ -72,6 +72,7 @@ let reconnectAttempts = 0;
 let networkListenersBound = false;
 let lastHiddenAt = 0;
 const reconnectListeners = new Set();
+let reconnectRecoveryHandler = null;
 
 const REQUEST_TIMEOUT_MS = 9000;
 const MAX_RETRY_DELAY_MS = 15000;
@@ -194,7 +195,19 @@ export function onFirebaseReconnect(callback) {
   return () => reconnectListeners.delete(callback);
 }
 
+// ثبت هندلر اختصاصی بازیابی اتاق (استفاده‌شده در roomService.js پس از قطع و وصل VPN)
+export function setOnReconnectRecoveryHandler(handler) {
+  reconnectRecoveryHandler = typeof handler === 'function' ? handler : null;
+}
+
 function notifyReconnectListeners() {
+  if (typeof reconnectRecoveryHandler === 'function') {
+    try {
+      reconnectRecoveryHandler();
+    } catch (e) {
+      console.warn('Reconnect recovery handler error:', e);
+    }
+  }
   reconnectListeners.forEach((cb) => {
     try {
       cb();
