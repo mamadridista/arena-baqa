@@ -1,4 +1,4 @@
-// ==================== اتصال پایدار به Firebase با بازیابی خودکار پس از قطع اینترنت و تغییر VPN ====================
+// ==================== احراز هویت ایمن (authStateReady)، ماشین وضعیت اتصال و همگام‌سازی Firestore ====================
 import {
   initializeApp,
   getApps,
@@ -11,27 +11,23 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 import {
   getFirestore,
-  initializeFirestore,
-  enableNetwork,
-  disableNetwork,
   doc,
   getDoc,
-  getDocs,
+  getDocFromServer,
+  disableNetwork,
+  enableNetwork,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   collection,
   runTransaction,
-  writeBatch,
   serverTimestamp,
   query,
-  where,
   orderBy,
   limit,
   arrayUnion,
-  increment,
-  deleteField
+  increment
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 import { APP_ID, getFirebaseConfig } from '../config.js';
@@ -41,43 +37,24 @@ import {
   updateLobbyScoreBadge
 } from '../core/scoring.js';
 
-// بازصادرات کامل توابع Firestore برای سازگاری ۱۰۰٪ با roomService.js، reactions.js و main.js
 export {
   doc,
   getDoc,
-  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   collection,
   runTransaction,
-  writeBatch,
   serverTimestamp,
   query,
-  where,
   orderBy,
   limit,
   arrayUnion,
-  increment,
-  deleteField,
-  enableNetwork,
-  disableNetwork
+  increment
 };
 
-// ==================== متغیرهای مدیریت اتصال مجدد و جلوگیری از تداخل ====================
-let initInFlightPromise = null;
-let reconnectTimer = null;
-let reconnectAttempts = 0;
-let networkListenersBound = false;
-let lastHiddenAt = 0;
-const reconnectListeners = new Set();
-let reconnectRecoveryHandler = null;
-
-const REQUEST_TIMEOUT_MS = 9000;
-const MAX_RETRY_DELAY_MS = 15000;
-
-// ==================== مسیرهای استاندارد کالکشن‌ها و اسناد در Firestore ====================
+// ==================== مسیرهای استاندارد کالکشن‌ها و زیرکالکشن مستقل Presence ====================
 export function getRoomsCollectionRef() {
   return collection(state.fb.db, 'artifacts', APP_ID, 'public', 'data', 'rooms');
 }
@@ -121,33 +98,6 @@ export function getRoomPresenceDocRef(roomCode, uid) {
   );
 }
 
-export function getRoomSecretsCollectionRef(roomCode) {
-  return collection(
-    state.fb.db,
-    'artifacts',
-    APP_ID,
-    'public',
-    'data',
-    'rooms',
-    String(roomCode).toUpperCase(),
-    'secrets'
-  );
-}
-
-export function getRoomSecretDocRef(roomCode, secretId = 'current_challenge') {
-  return doc(
-    state.fb.db,
-    'artifacts',
-    APP_ID,
-    'public',
-    'data',
-    'rooms',
-    String(roomCode).toUpperCase(),
-    'secrets',
-    String(secretId)
-  );
-}
-
 export function getLeaderboardCollectionRef() {
   return collection(state.fb.db, 'artifacts', APP_ID, 'public', 'data', 'leaderboard');
 }
@@ -168,62 +118,47 @@ export function getWordSuggestionsCollectionRef() {
   return collection(state.fb.db, 'artifacts', APP_ID, 'public', 'data', 'word_suggestions');
 }
 
-// ==================== ابزار Timeout برای جلوگیری از قفل شدن درخواست‌ها هنگام قطع VPN ====================
-function withTimeout(promise, ms = REQUEST_TIMEOUT_MS, errorCode = 'NETWORK_TIMEOUT') {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(errorCode));
+// ==================== ماشین وضعیت اتصال (7 حالت رسمی) ====================
+let connectionListeners = new Set();
+let reconnectCallback = null;
+let initInFlightPromise = null;
+let networkWatchersAttached = false;
+
+export function withTimeout(promise, ms = 10000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('NETWORK_TIMEOUT');
+      err.code = 'unavailable';
+      reject(err);
     }, ms);
-
-    Promise.resolve(promise)
-      .then((val) => {
-        clearTimeout(timer);
-        resolve(val);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
   });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// ثبت شنونده برای بخش‌های دیگر (مثل roomService) هنگام برقراری مجدد اتصال
-export function onFirebaseReconnect(callback) {
-  if (typeof callback === 'function') {
-    reconnectListeners.add(callback);
-  }
-  return () => reconnectListeners.delete(callback);
+export function isNetworkError(e) {
+  return /unavailable|deadline|network|timeout|offline|FIREBASE_NOT_READY/i.test(
+    `${e?.code || ''} ${e?.message || ''}`
+  );
 }
 
-// ثبت هندلر اختصاصی بازیابی اتاق (استفاده‌شده در roomService.js پس از قطع و وصل VPN)
+export function onConnectionStateChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  connectionListeners.add(listener);
+  return () => connectionListeners.delete(listener);
+}
+
 export function setOnReconnectRecoveryHandler(handler) {
-  reconnectRecoveryHandler = typeof handler === 'function' ? handler : null;
-}
-
-function notifyReconnectListeners() {
-  if (typeof reconnectRecoveryHandler === 'function') {
-    try {
-      reconnectRecoveryHandler();
-    } catch (e) {
-      console.warn('Reconnect recovery handler error:', e);
-    }
-  }
-  reconnectListeners.forEach((cb) => {
-    try {
-      cb();
-    } catch (e) {
-      console.warn('Reconnect listener error:', e);
-    }
-  });
+  reconnectCallback = typeof handler === 'function' ? handler : null;
 }
 
 function formatFirebaseErrorReason(err) {
   const code = String(err?.code || err?.message || '');
-  if (!navigator.onLine) {
-    return 'اینترنت قطع است (در انتظار اتصال...)';
+  if (code.includes('MISSING_CONFIG')) {
+    return 'تنظیمات آنلاین وارد نشده است';
   }
   if (code.includes('unauthorized-domain')) {
-    return 'دامنه مجاز نیست (با گیت‌هاب یا تلگرام باز کنید)';
+    return 'دامنه مجاز نیست (با localhost یا گیت‌هاب باز کنید)';
   }
   if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
     return 'ورود Anonymous در Firebase فعال نیست';
@@ -231,134 +166,132 @@ function formatFirebaseErrorReason(err) {
   if (code.includes('api-key-not-valid') || code.includes('invalid-api-key')) {
     return 'مقدار apiKey در تنظیمات نامعتبر است';
   }
-  if (
-    code.includes('network-request-failed') ||
-    code.includes('NETWORK_TIMEOUT') ||
-    code.includes('unavailable') ||
-    code.includes('deadline-exceeded')
-  ) {
-    return 'عدم اتصال به سرور / VPN (برای تلاش مجدد بزنید)';
+  if (code.includes('permission-denied')) {
+    return 'دسترسی Firestore مسدود است (Security Rules را بررسی کنید)';
+  }
+  if (code.includes('network-request-failed') || code.includes('unavailable') || code.includes('offline')) {
+    return 'قطع ارتباط با سرور (در حال تلاش مجدد...)';
   }
   return code ? `خطای اتصال (${code})` : 'خطا در اتصال آنلاین';
 }
 
-// ==================== بروزرسانی وضعیت اتصال و دکمه‌ها در لابی ====================
-function setOnlineConnectionUI(status, text, showConfigWarning = false) {
+export function setConnectionState(newStatus, errorDetail = null) {
+  const prevStatus = state.connection.status;
+  state.connection.status = newStatus;
+  state.connection.lastError = errorDetail;
+
+  const isConnected = newStatus === 'connected';
+  state.fb.ready = isConnected;
+  state.fb.error = errorDetail;
+
+  if (newStatus === 'connected') {
+    state.connection.firestoreVerified = true;
+    state.connection.reconnectAttempt = 0;
+    state.connection.isReconnecting = false;
+  }
+
+  updateConnectionBadgesUI(newStatus, errorDetail);
+
+  if (prevStatus !== newStatus) {
+    connectionListeners.forEach((fn) => {
+      try {
+        fn(newStatus, prevStatus, errorDetail);
+      } catch (e) {}
+    });
+  }
+}
+
+function updateConnectionBadgesUI(status, errorDetail) {
   const dot = document.getElementById('online-status-dot');
   const label = document.getElementById('online-status-text');
   const warnBox = document.getElementById('online-config-warning');
   const createBtn = document.getElementById('create-room-btn');
   const joinBtn = document.getElementById('join-room-btn');
+  const roomConnPill = document.getElementById('room-connection-pill');
 
-  if (dot) {
-    if (status === 'connected') {
-      dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
-    } else if (status === 'error' || status === 'missing' || status === 'offline') {
-      dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
-    } else {
-      dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+  const statusMeta = {
+    initializing: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse',
+      text: 'در حال راه‌اندازی...',
+      textCls: 'text-xs font-bold text-slate-300',
+      pill: '🟡 در حال اتصال...'
+    },
+    authenticating: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse',
+      text: 'در حال احراز هویت...',
+      textCls: 'text-xs font-bold text-slate-300',
+      pill: '🟡 احراز هویت...'
+    },
+    connecting: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse',
+      text: 'در حال اتصال به دیتابیس...',
+      textCls: 'text-xs font-bold text-cyan-300',
+      pill: '🟡 اتصال به سرور...'
+    },
+    connected: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-emerald-400',
+      text: 'متصل به سرور آنلاین',
+      textCls: 'text-xs font-bold text-emerald-300',
+      pill: '🟢 متصل'
+    },
+    reconnecting: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping',
+      text: 'در حال اتصال مجدد به سرور...',
+      textCls: 'text-xs font-bold text-amber-300',
+      pill: '🟡 اتصال مجدد...'
+    },
+    disconnected: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-rose-500',
+      text: 'اینترنت قطع است (تلاش مجدد با وصل شبکه)',
+      textCls: 'text-xs font-bold text-rose-300',
+      pill: '🔴 آفلاین'
+    },
+    error: {
+      dot: 'w-2.5 h-2.5 rounded-full bg-rose-500',
+      text: formatFirebaseErrorReason(errorDetail),
+      textCls: 'text-xs font-bold text-rose-300 cursor-pointer underline decoration-dotted',
+      pill: '🔴 خطای اتصال'
     }
+  };
+
+  const meta = statusMeta[status] || statusMeta.initializing;
+
+  if (dot) dot.className = meta.dot;
+  if (label) {
+    label.textContent = meta.text;
+    label.className = meta.textCls;
+    label.onclick = status === 'error' || status === 'disconnected' ? () => triggerControlledReconnect('manual_tap') : null;
   }
 
-  if (label) {
-    label.textContent = text;
-    if (status === 'error' || status === 'offline') {
-      label.className = 'text-xs font-bold text-rose-300 cursor-pointer underline decoration-dotted';
-      label.onclick = () => forceReconnectFirebase();
-    } else {
-      label.className = 'text-xs font-bold text-slate-300';
-      label.onclick = null;
-    }
+  if (roomConnPill) {
+    roomConnPill.textContent = meta.pill;
+    roomConnPill.classList.toggle('hidden', status === 'connected');
   }
 
   if (warnBox) {
-    warnBox.classList.toggle('hidden', !showConfigWarning);
+    warnBox.classList.toggle('hidden', errorDetail !== 'MISSING_CONFIG');
   }
 
   const isReady = status === 'connected';
-  if (createBtn) createBtn.disabled = !isReady;
-  if (joinBtn) joinBtn.disabled = !isReady;
-}
-
-// ==================== زمان‌بندی تلاش مجدد خودکار با Exponential Backoff ====================
-function clearReconnectTimer() {
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
+  if (createBtn && !state.online.inFlightOps.creating) {
+    createBtn.disabled = !isReady;
+  }
+  if (joinBtn && !state.online.inFlightOps.joining) {
+    joinBtn.disabled = !isReady;
   }
 }
 
-function scheduleAutoReconnect() {
-  clearReconnectTimer();
-  if (!navigator.onLine) return;
-
-  reconnectAttempts += 1;
-  const delay = Math.min(MAX_RETRY_DELAY_MS, 2500 * Math.pow(1.45, Math.min(reconnectAttempts - 1, 5)));
-
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    if (!state.fb.ready && navigator.onLine) {
-      initFirebase({ isRetry: true });
-    }
-  }, Math.round(delay));
-}
-
-// ==================== گزارش خطا و بازیابی شنونده‌های زنده (onSnapshot) از roomService ====================
-export function reportListenerError(err, source = 'listener') {
-  console.warn(`Firestore listener error (${source}):`, err?.code || err?.message || err);
-  const code = String(err?.code || err?.message || '');
-  const isNetworkIssue =
-    !navigator.onLine ||
-    code.includes('unavailable') ||
-    code.includes('deadline-exceeded') ||
-    code.includes('network-request-failed') ||
-    code.includes('NETWORK_TIMEOUT') ||
-    code.includes('aborted') ||
-    code.includes('cancelled');
-
-  if (isNetworkIssue) {
-    state.fb.ready = false;
-    state.fb.error = code || 'LISTENER_OFFLINE';
-    setOnlineConnectionUI('error', formatFirebaseErrorReason(err), false);
-    scheduleAutoReconnect();
-  }
-}
-
-export function reportListenerSuccess() {
-  if (!state.fb.ready && state.fb.db && state.myUid) {
-    state.fb.ready = true;
-    state.fb.error = null;
-    reconnectAttempts = 0;
-    clearReconnectTimer();
-    setOnlineConnectionUI('connected', 'متصل به سرور آنلاین', false);
-    notifyReconnectListeners();
-  }
-}
-
-// ==================== ریست سوکت شبکه Firestore (رفع قفل شدن پس از تغییر VPN) ====================
-async function resetFirestoreNetworkSocket(db) {
-  if (!db) return;
-  try {
-    await withTimeout(disableNetwork(db), 2500, 'DISABLE_NET_TIMEOUT');
-  } catch (e) {}
-  try {
-    await withTimeout(enableNetwork(db), 4000, 'ENABLE_NET_TIMEOUT');
-  } catch (e) {}
-}
-
-// ==================== محاسبه اختلاف ساعت دستگاه با سرور + تست واقعی دسترسی به Firestore ====================
-async function syncServerClockAndVerify(uid) {
-  if (!state.fb.db || !uid) return false;
-
+// ==================== اثبات واقعی اتصال Firestore + همگام‌سازی ساعت سرور ====================
+async function verifyFirestoreAndSyncClock(uid) {
   const clockRef = doc(state.fb.db, 'artifacts', APP_ID, 'users', uid, 'meta', 'clock');
   const t0 = Date.now();
-  await withTimeout(
-    setDoc(clockRef, { pingAt: serverTimestamp() }, { merge: true }),
-    REQUEST_TIMEOUT_MS,
-    'NETWORK_TIMEOUT'
-  );
-  const snap = await withTimeout(getDoc(clockRef), REQUEST_TIMEOUT_MS, 'NETWORK_TIMEOUT');
+  await withTimeout(setDoc(clockRef, { pingAt: serverTimestamp(), uid }, { merge: true }));
+  const snap = await withTimeout(getDocFromServer(clockRef));
   const t1 = Date.now();
+
+  if (!snap.exists()) {
+    throw new Error('FIRESTORE_VERIFY_FAILED');
+  }
 
   const serverTs = snap.data()?.pingAt;
   if (serverTs && typeof serverTs.toMillis === 'function') {
@@ -370,14 +303,76 @@ async function syncServerClockAndVerify(uid) {
   return true;
 }
 
-// ==================== اتصال جدول امتیازات جهانی با تشخیص قطع شبکه ====================
+// ==================== مدیریت خطای Listener و Reconnect کنترل‌شده (بدون اجرای چندباره) ====================
+export function reportListenerError(source, err) {
+  console.warn(`[Firestore Listener Error:${source}]`, err?.code || err?.message || err);
+  triggerControlledReconnect(`listener_${source}`);
+}
+
+export function triggerControlledReconnect(reason = 'unknown') {
+  if (state.connection.isReconnecting) return;
+  if (state.connection.lastError === 'MISSING_CONFIG') return;
+
+  state.connection.isReconnecting = true;
+  const attempt = ++state.connection.reconnectAttempt;
+  const delay = attempt === 1 ? 500 : Math.min(15000, 1000 * 2 ** Math.min(attempt - 2, 4));
+  setConnectionState('reconnecting', reason);
+
+  state.timers.reconnectTimeout = setTimeout(async () => {
+    state.timers.reconnectTimeout = null;
+    let ok = false;
+    try {
+      // ریست کانال گیرکرده‌ی Firestore بعد از تغییر شبکه/VPN
+      if (state.fb.db) {
+        await withTimeout(disableNetwork(state.fb.db), 4000).catch(() => {});
+        await withTimeout(enableNetwork(state.fb.db), 4000).catch(() => {});
+      }
+      ok = await initFirebase({ forceVerify: true });
+    } catch (e) {
+      console.warn('Reconnect failed:', e?.message || e);
+    }
+    state.connection.isReconnecting = false;
+
+    if (!ok) {
+      triggerControlledReconnect(reason); // تا وصل شدن ادامه بده
+    } else if (reconnectCallback) {
+      reconnectCallback(reason).catch((e) => console.warn(e));
+    }
+  }, delay);
+}
+
+function reconnectNow(reason) {
+  if (state.timers.reconnectTimeout) {
+    clearTimeout(state.timers.reconnectTimeout);
+    state.timers.reconnectTimeout = null;
+    state.connection.isReconnecting = false;
+  }
+  state.connection.reconnectAttempt = 0;
+  triggerControlledReconnect(reason);
+}
+
+function attachNetworkAndVisibilityWatchers() {
+  if (networkWatchersAttached) return;
+  networkWatchersAttached = true;
+
+  window.addEventListener('offline', () => {
+    setConnectionState('disconnected', 'BROWSER_OFFLINE');
+  });
+
+  window.addEventListener('online', () => reconnectNow('browser_online'));
+
+  // بازگشت Telegram Mini App از پس‌زمینه به پیش‌زمینه
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reconnectNow('app_foreground');
+  });
+}
+
+// ==================== اتصال جدول امتیازات جهانی ====================
 function subscribeGlobalLeaderboard() {
   if (!state.fb.db) return;
 
   if (state.online.unsubLeaderboard) {
-    try {
-      state.online.unsubLeaderboard();
-    } catch (e) {}
+    state.online.unsubLeaderboard();
     state.online.unsubLeaderboard = null;
   }
 
@@ -403,239 +398,132 @@ function subscribeGlobalLeaderboard() {
         });
         state.leaderboard.globalEntries = list;
         updateLobbyScoreBadge();
-
-        // اگر از حالت خطا برگشت و دیتای تازه از سرور آمد، وضعیت را سبز کن
-        if (!snapshot.metadata.fromCache && !state.fb.ready) {
-          state.fb.ready = true;
-          state.fb.error = null;
-          reconnectAttempts = 0;
-          clearReconnectTimer();
-          setOnlineConnectionUI('connected', 'متصل به سرور آنلاین', false);
-          notifyReconnectListeners();
-        }
       },
       (err) => {
-        console.warn('Leaderboard snapshot network error:', err?.code || err?.message);
-        const code = String(err?.code || '');
-        if (code === 'unavailable' || code === 'deadline-exceeded' || !navigator.onLine) {
-          state.fb.ready = false;
-          state.fb.error = code || 'OFFLINE';
-          setOnlineConnectionUI('error', formatFirebaseErrorReason(err), false);
-          scheduleAutoReconnect();
-        }
+        console.warn('Leaderboard snapshot warning:', err?.code || err?.message);
       }
     );
   } catch (e) {}
 
   setRemoteScoreSyncHandler(async (payload) => {
     if (!state.fb.ready || !state.fb.db || !payload?.uid) return;
-    try {
-      const ref = getLeaderboardDocRef(payload.uid);
-      await withTimeout(
-        setDoc(
-          ref,
-          {
-            uid: payload.uid,
-            name: payload.name || state.myName,
-            avatar: payload.avatar || state.myAvatar,
-            totalScore: Number(payload.totalScore || 0),
-            wins: Number(payload.wins || 0),
-            matches: Number(payload.matches || 0),
-            byGame: payload.byGame || { quiz: 0, words: 0, math: 0, stroop: 0 },
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        ),
-        REQUEST_TIMEOUT_MS,
-        'SCORE_SYNC_TIMEOUT'
-      );
-    } catch (e) {
-      console.warn('Remote score sync skipped:', e?.message || e);
-    }
+    const ref = getLeaderboardDocRef(payload.uid);
+    await setDoc(
+      ref,
+      {
+        uid: payload.uid,
+        name: payload.name || state.myName,
+        avatar: payload.avatar || state.myAvatar,
+        totalScore: Number(payload.totalScore || 0),
+        wins: Number(payload.wins || 0),
+        matches: Number(payload.matches || 0),
+        byGame: payload.byGame || {
+          quiz: 0,
+          words: 0,
+          math: 0,
+          stroop: 0,
+          spy: 0,
+          pattern: 0
+        },
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
   });
 }
 
-// ==================== شنونده‌های سیستم برای تشخیص قطع/وصل اینترنت و بازگشت از برنامه VPN ====================
-function bindNetworkLifecycleListeners() {
-  if (networkListenersBound) return;
-  networkListenersBound = true;
+// ==================== راه‌اندازی ایمن Firebase (بدون ساخت UID تکراری و بدون تکیه بر تایمر کوتاه) ====================
+export async function initFirebase({ forceVerify = false } = {}) {
+  attachNetworkAndVisibilityWatchers();
 
-  // ۱. وقتی اینترنت دستگاه کاملاً قطع می‌شود
-  window.addEventListener('offline', () => {
-    state.fb.ready = false;
-    state.fb.error = 'OFFLINE';
-    clearReconnectTimer();
-    setOnlineConnectionUI('offline', 'اینترنت قطع است (در انتظار اتصال...)', false);
-  });
-
-  // ۲. وقتی اینترنت دوباره وصل می‌شود
-  window.addEventListener('online', () => {
-    reconnectAttempts = 0;
-    forceReconnectFirebase();
-  });
-
-  // ۳. بسیار حیاتی در تلگرام: وقتی کاربر می‌رود VPN را روشن/خاموش می‌کند و به مینی‌اپ برمی‌گردد
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      lastHiddenAt = Date.now();
-      return;
-    }
-
-    const awayMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
-    if (!state.fb.ready) {
-      reconnectAttempts = 0;
-      forceReconnectFirebase();
-    } else if (awayMs >= 3500 && navigator.onLine) {
-      // اگر بیش از ۳.۵ ثانیه خارج از اپ بوده (احتمال تغییر VPN)، سلامت اتصال را بررسی کن
-      verifyOrRecoverActiveConnection();
-    }
-  });
-
-  window.addEventListener('focus', () => {
-    if (!state.fb.ready && navigator.onLine) {
-      reconnectAttempts = 0;
-      forceReconnectFirebase();
-    }
-  });
-}
-
-// ==================== بررسی سلامت اتصال فعلی پس از بازگشت از پس‌زمینه ====================
-async function verifyOrRecoverActiveConnection() {
-  if (initInFlightPromise || !state.fb.db || !state.myUid) return;
-
-  try {
-    await syncServerClockAndVerify(state.myUid);
-  } catch (err) {
-    console.warn('Connection stale after resume, resetting socket...', err?.message || err);
-    await forceReconnectFirebase();
-  }
-}
-
-// ==================== اتصال مجدد اجباری (با ریست سوکت شبکه Firestore) ====================
-export async function forceReconnectFirebase() {
-  clearReconnectTimer();
-  state.fb.ready = false;
-
-  if (state.fb.db) {
-    setOnlineConnectionUI('connecting', 'در حال اتصال مجدد به سرور...', false);
-    await resetFirestoreNetworkSocket(state.fb.db);
-  }
-  return initFirebase({ isRetry: true });
-}
-
-// ==================== اطمینان از آماده بودن اتصال قبل از ساخت یا ورود به اتاق ====================
-export async function ensureFirebaseConnected() {
-  if (state.fb.ready && state.fb.db && state.myUid && navigator.onLine) {
+  if (state.connection.status === 'connected' && !forceVerify && state.fb.db && state.myUid) {
     return true;
   }
-  return forceReconnectFirebase();
-}
 
-// ==================== مقداردهی اولیه اتصال ابری (مقاوم در برابر VPN و قطع اینترنت) ====================
-export async function initFirebase({ isRetry = false } = {}) {
-  bindNetworkLifecycleListeners();
-
-  const cfg = getFirebaseConfig();
-  if (!cfg || !cfg.apiKey || !cfg.projectId) {
-    state.fb.ready = false;
-    state.fb.error = 'MISSING_CONFIG';
-    setOnlineConnectionUI('missing', 'تنظیمات آنلاین وارد نشده است', true);
-    return false;
-  }
-
-  if (!navigator.onLine) {
-    state.fb.ready = false;
-    state.fb.error = 'OFFLINE';
-    setOnlineConnectionUI('offline', 'اینترنت قطع است (در انتظار اتصال...)', false);
-    return false;
-  }
-
-  // جلوگیری از اجرای همزمان چند درخواست اتصال
   if (initInFlightPromise) {
     return initInFlightPromise;
   }
 
   initInFlightPromise = (async () => {
+    const cfg = getFirebaseConfig();
+
+    if (!cfg || !cfg.apiKey || !cfg.projectId) {
+      state.connection.authReady = false;
+      state.connection.firestoreVerified = false;
+      setConnectionState('error', 'MISSING_CONFIG');
+      return false;
+    }
+
     try {
-      setOnlineConnectionUI(
-        'connecting',
-        isRetry ? 'در حال اتصال مجدد...' : 'در حال اتصال...',
-        false
-      );
+      if (!state.connection.isReconnecting) {
+        setConnectionState('initializing', null);
+      }
 
       const app = getApps().length > 0 ? getApp() : initializeApp(cfg);
       const auth = getAuth(app);
-
-      // فعال‌سازی experimentalAutoDetectLongPolling برای جلوگیری از قفل شدن Firestore پشت VPN
-      let db = state.fb.db;
-      if (!db) {
-        try {
-          db = initializeFirestore(app, {
-            experimentalAutoDetectLongPolling: true
-          });
-        } catch (e) {
-          db = getFirestore(app);
-        }
-      } else if (isRetry) {
-        await resetFirestoreNetworkSocket(db);
-      }
+      const db = getFirestore(app);
 
       state.fb.app = app;
       state.fb.auth = auth;
       state.fb.db = db;
 
-      // اگر کاربر قبلاً لاگین شده همان را حفظ کن؛ در غیر این صورت با Timeout لاگین کن
-      let uid = auth.currentUser?.uid || null;
-      if (!uid) {
-        let userCredential;
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          userCredential = await withTimeout(
-            signInWithCustomToken(auth, __initial_auth_token),
-            REQUEST_TIMEOUT_MS,
-            'NETWORK_TIMEOUT'
-          );
-        } else {
-          userCredential = await withTimeout(
-            signInAnonymously(auth),
-            REQUEST_TIMEOUT_MS,
-            'NETWORK_TIMEOUT'
-          );
-        }
-        uid = userCredential?.user?.uid || null;
+      // ۱. انتظار قطعی برای آماده شدن وضعیت نشست قبلی Firebase (بدون ساخت UID جدید قبل از بازیابی)
+      if (!state.connection.isReconnecting) {
+        setConnectionState('authenticating', null);
       }
 
+      if (typeof auth.authStateReady === 'function') {
+        await withTimeout(auth.authStateReady());
+      }
+
+      let user = auth.currentUser;
+      if (!user) {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await withTimeout(signInWithCustomToken(auth, __initial_auth_token));
+          user = cred?.user || null;
+        } else {
+          const cred = await withTimeout(signInAnonymously(auth));
+          user = cred?.user || null;
+        }
+      }
+
+      const uid = user?.uid;
       if (!uid) {
         throw new Error('AUTH_UID_MISSING');
       }
 
+      state.connection.authReady = true;
       state.myUid = uid;
-      if (state.localSetupPlayers?.[0]) {
+      if (state.localSetupPlayers[0]) {
         state.localSetupPlayers[0].uid = uid;
       }
 
-      // تست واقعی دسترسی به Firestore + همگام‌سازی ساعت سرور (با Timeout)
-      await syncServerClockAndVerify(uid);
+      // ۲. Auth تمام شد؛ اکنون اتصال واقعی Firestore را با نوشتن/خواندن سند ساعت سرور تایید می‌کنیم
+      if (!state.connection.isReconnecting) {
+        setConnectionState('connecting', null);
+      }
 
-      state.fb.ready = true;
-      state.fb.error = null;
-      reconnectAttempts = 0;
-      clearReconnectTimer();
-      setOnlineConnectionUI('connected', 'متصل به سرور آنلاین', false);
+      await verifyFirestoreAndSyncClock(uid);
 
+      setConnectionState('connected', null);
       subscribeGlobalLeaderboard();
-      notifyReconnectListeners();
       return true;
     } catch (err) {
-      console.error('Firebase init/reconnect error:', err);
-      state.fb.ready = false;
-      state.fb.error = err?.code || err?.message || 'FIREBASE_INIT_ERROR';
-      setOnlineConnectionUI('error', formatFirebaseErrorReason(err), false);
-      scheduleAutoReconnect();
+      console.error('Firebase initialization failed:', err);
+      state.connection.firestoreVerified = false;
+      const errCode = err?.code || err?.message || 'FIREBASE_INIT_ERROR';
+      if (!navigator.onLine) {
+        setConnectionState('disconnected', errCode);
+      } else {
+        setConnectionState('error', errCode);
+      }
       return false;
-    } finally {
-      initInFlightPromise = null;
     }
   })();
 
-  return initInFlightPromise;
+  try {
+    return await initInFlightPromise;
+  } finally {
+    initInFlightPromise = null;
+  }
 }
