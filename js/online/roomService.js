@@ -17,23 +17,35 @@ import {
   setDoc,
   deleteDoc,
   onSnapshot,
-  runTransaction,
+  runTransaction as firestoreTransaction,
+  updateDoc,
+  withTimeout,
+  isNetworkError,
+  triggerControlledReconnect,
   serverTimestamp,
   reportListenerError,
   setOnReconnectRecoveryHandler
 } from './firebase.js';
 import { getSyncedNow } from '../core/timer.js';
-import { resolveEliminationPayload } from '../core/RoundManager.js';
+import { resolveEliminationPayload } from '../core/roundManager.js';
 
 const USER_VISITED_ROOMS_KEY = 'arena_baqa_user_rooms_v1';
 const ACTIVE_SESSION_ROOM_KEY = 'arena_baqa_active_room_v1';
 
 let roomUpdateCallback = null;
 let roomRemovedCallback = null;
-let membershipGraceUntil = 0;
 let heartbeatInFlight = false;
 let hostMigrationInFlight = false;
 let ghostCleanupInFlight = false;
+let presenceGraceUntil = 0;
+let lastKeepAliveAt = 0;
+
+// همه‌ی تراکنش‌ها timeout دارند
+const runTransaction = (db, fn) =>
+  withTimeout(firestoreTransaction(db, fn), 12000).catch((e) => {
+    if (isNetworkError(e)) triggerControlledReconnect('transaction');
+    throw e;
+  });
 
 export function setRoomCallbacks({ onRoomUpdate, onRoomRemoved } = {}) {
   roomUpdateCallback = typeof onRoomUpdate === 'function' ? onRoomUpdate : null;
@@ -147,6 +159,8 @@ export function selectDeterministicNextHost(players, excludeUid, now = getSynced
 // انتقال اتمیک میزبانی همراه با افزایش hostEpoch برای ابطال درخواست‌های قدیمی میزبان قبلی
 async function checkAndMigrateOfflineHost(roomCode, roomData) {
   if (hostMigrationInFlight) return;
+  if (state.connection.status !== 'connected') return;
+  if (!state.online.presenceSynced || Date.now() < presenceGraceUntil) return;
   if (!roomData || !Array.isArray(roomData.players)) return;
   if (String(roomData.hostUid) === String(state.myUid)) return;
 
@@ -203,6 +217,8 @@ async function checkAndMigrateOfflineHost(roomCode, roomData) {
 // پاکسازی اعضای شبح (کسانی که بیش از ۴۵ ثانیه در اتاق انتظار آفلاین مانده‌اند تا ظرفیت اتاق اشغال نشود)
 async function cleanupGhostMembersIfHost(roomCode, roomData) {
   if (ghostCleanupInFlight) return;
+  if (state.connection.status !== 'connected') return;
+  if (!state.online.presenceSynced || Date.now() < presenceGraceUntil) return;
   if (!roomData || roomData.status !== 'waiting') return;
   if (String(roomData.hostUid) !== String(state.myUid)) return;
 
@@ -251,7 +267,7 @@ export async function sendImmediatePresencePulse(roomCode, status = 'online') {
   try {
     const presRef = getRoomPresenceDocRef(cleanCode, state.myUid);
     const now = getSyncedNow();
-    await setDoc(
+    await withTimeout(setDoc(
       presRef,
       {
         uid: state.myUid,
@@ -262,7 +278,7 @@ export async function sendImmediatePresencePulse(roomCode, status = 'online') {
         updatedAt: serverTimestamp()
       },
       { merge: true }
-    );
+    ));
     return true;
   } catch (err) {
     reportListenerError('presence_pulse', err);
@@ -293,6 +309,15 @@ export function startRoomHeartbeat(roomCode) {
     }
     const visibilityStatus = document.visibilityState === 'hidden' ? 'background' : 'online';
     sendImmediatePresencePulse(roomCode, visibilityStatus);
+
+    if (
+      state.online.isHost &&
+      state.connection.status === 'connected' &&
+      Date.now() - lastKeepAliveAt > 5 * 60 * 1000
+    ) {
+      lastKeepAliveAt = Date.now();
+      updateDoc(getRoomDocRef(roomCode), { lastActivityMs: getSyncedNow() }).catch(() => {});
+    }
   }, HEARTBEAT_INTERVAL_MS);
 }
 
@@ -313,6 +338,7 @@ export function unsubscribeCurrentRoom() {
   state.online.roomCode = null;
   state.online.roomData = null;
   state.online.presenceMap = {};
+  state.online.presenceSynced = false;
   state.online.isHost = false;
 }
 
@@ -323,7 +349,7 @@ export function subscribeToRoom(roomCode) {
 
   const generation = state.online.roomGeneration;
   state.online.roomCode = cleanCode;
-  membershipGraceUntil = Date.now() + 4500;
+  presenceGraceUntil = Date.now() + 15000;
 
   const roomRef = getRoomDocRef(cleanCode);
   const presColRef = getRoomPresenceCollectionRef(cleanCode);
@@ -331,8 +357,10 @@ export function subscribeToRoom(roomCode) {
   // ۱. لیسنر زیرکالکشن مستقل Presence
   state.online.unsubPresence = onSnapshot(
     presColRef,
+    { includeMetadataChanges: true },
     (snapshot) => {
       if (generation !== state.online.roomGeneration) return;
+      state.online.presenceSynced = !snapshot.metadata.fromCache;
       const nextMap = {};
       snapshot.forEach((docSnap) => {
         nextMap[docSnap.id] = docSnap.data();
@@ -360,7 +388,7 @@ export function subscribeToRoom(roomCode) {
       if (generation !== state.online.roomGeneration) return;
 
       if (!snap.exists()) {
-        if (snap.metadata?.fromCache && Date.now() < membershipGraceUntil) {
+        if (snap.metadata?.fromCache) {
           return;
         }
         removeUserVisitedRoom(cleanCode);
@@ -374,7 +402,7 @@ export function subscribeToRoom(roomCode) {
       const amIMember = players.some((p) => String(p.uid) === String(state.myUid));
 
       if (!amIMember) {
-        if (snap.metadata?.fromCache && Date.now() < membershipGraceUntil) {
+        if (snap.metadata?.fromCache) {
           return;
         }
         removeUserVisitedRoom(cleanCode);
@@ -383,7 +411,6 @@ export function subscribeToRoom(roomCode) {
         return;
       }
 
-      membershipGraceUntil = 0;
       setActiveSessionRoomCode(cleanCode);
       recordUserVisitedRoom(cleanCode);
 
@@ -414,9 +441,14 @@ setOnReconnectRecoveryHandler(async () => {
   try {
     await joinOnlineRoom(activeCode, { isAutoResume: true });
   } catch (e) {
+    const fatal = ['ROOM_NOT_FOUND', 'ROOM_EXPIRED', 'NOT_MEMBER', 'INVALID_CODE'];
+    if (!fatal.includes(e?.message)) {
+      if (isNetworkError(e)) triggerControlledReconnect('resume');
+      return; // نشست را نگه دار
+    }
     removeUserVisitedRoom(activeCode);
     unsubscribeCurrentRoom();
-    if (roomRemovedCallback) roomRemovedCallback('deleted');
+    if (roomRemovedCallback) roomRemovedCallback(e.message === 'NOT_MEMBER' ? 'kicked' : 'deleted');
   }
 });
 
@@ -540,7 +572,7 @@ export async function joinOnlineRoom(rawRoomCode, { isAutoResume = false } = {})
 
       if (isRoomStale(data, now)) {
         tx.delete(roomRef);
-        throw new Error('ROOM_EXPIRED');
+        return { expired: true };
       }
 
       const players = Array.isArray(data.players) ? [...data.players] : [];
@@ -598,6 +630,8 @@ export async function joinOnlineRoom(rawRoomCode, { isAutoResume = false } = {})
       });
       return { code: cleanCode, ...data, players };
     });
+
+    if (joinedRoom.expired) throw new Error('ROOM_EXPIRED');
 
     state.online.roomData = joinedRoom;
     state.online.isHost = String(joinedRoom.hostUid) === String(state.myUid);
@@ -773,7 +807,7 @@ export async function deleteOnlineRoomByHost() {
   if (!code || !state.fb.db) throw new Error('NO_ACTIVE_ROOM');
 
   const roomRef = getRoomDocRef(code);
-  await deleteDoc(roomRef);
+  await withTimeout(deleteDoc(roomRef));
   removeUserVisitedRoom(code);
   unsubscribeCurrentRoom();
 }
