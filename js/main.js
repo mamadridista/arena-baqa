@@ -43,7 +43,15 @@ import {
   resetLocalSessionScores,
   updateLobbyScoreBadge
 } from './core/scoring.js';
-import { initFirebase, getRoomDocRef, doc, setDoc } from './online/firebase.js';
+import {
+  initFirebase,
+  getRoomDocRef,
+  doc,
+  setDoc,
+  onConnectionStateChange,
+  triggerControlledReconnect,
+  isNetworkError
+} from './online/firebase.js';
 import {
   setRoomCallbacks,
   createOnlineRoom,
@@ -1688,6 +1696,7 @@ function showJoinErrorToast(err) {
     ROOM_FULL: 'ظرفیت اتاق تکمیل است!',
     INVALID_CODE: 'کد اتاق معتبر نیست (۴ تا ۸ کاراکتر انگلیسی/عدد)',
     OPERATION_IN_PROGRESS: 'درخواست قبلی در حال انجام است؛ چند لحظه صبر کنید',
+    NETWORK_TIMEOUT: 'سرور پاسخ نداد؛ اینترنت یا VPN را بررسی کنید',
     FIREBASE_NOT_READY: 'اتصال آنلاین برقرار نشد؛ لطفاً اینترنت را بررسی کرده و دوباره تلاش کنید'
   };
   showFeedbackToast(msgMap[code] || `خطا در ورود به اتاق (${code})`, 'error');
@@ -1717,6 +1726,16 @@ async function bootstrapApp() {
     setRoomCallbacks({
       onRoomUpdate: handleOnlineRoomUpdate,
       onRoomRemoved: handleOnlineRoomRemoved
+    });
+
+    onConnectionStateChange((status) => {
+      if (status !== 'connected') return;
+      if (state.match.active && state.match.isOnline) {
+        lastPhaseSignature = '';
+        syncUIWithMatchPhase(true); // تایمرهای متوقف‌شده دوباره راه می‌افتند
+      } else if (state.screen === 'lobby') {
+        refreshUserPreviousActiveRooms((rooms) => renderOpenRoomsList(rooms));
+      }
     });
 
     bindRoomViewEvents({
@@ -1777,7 +1796,10 @@ async function bootstrapApp() {
 
   try {
     const fbOk = await initFirebase();
-    if (!fbOk) return;
+    if (!fbOk) {
+      triggerControlledReconnect('boot');
+      return;
+    }
 
     const payload = parseStartPayload();
 
@@ -1792,7 +1814,7 @@ async function bootstrapApp() {
         showFeedbackToast(`وارد اتاق ${payload.roomCode} شدید!`, 'success');
         return;
       } catch (err) {
-        removeUserVisitedRoom(payload.roomCode);
+        if (!isNetworkError(err)) removeUserVisitedRoom(payload.roomCode);
         showJoinErrorToast(err);
       }
     }
@@ -1806,7 +1828,9 @@ async function bootstrapApp() {
         }
         return;
       } catch (e) {
-        removeUserVisitedRoom(activeSessionCode);
+        if (['ROOM_NOT_FOUND', 'ROOM_EXPIRED', 'NOT_MEMBER'].includes(e?.message)) {
+          removeUserVisitedRoom(activeSessionCode);
+        }
       }
     }
 
