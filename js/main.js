@@ -154,37 +154,13 @@ let lastVictoryRecordedSignature = '';
 let lastRoundEndsAtObserved = 0;
 let lastWordsStateSignature = '';
 let turnSubmissionInFlight = false;
-let activeAnswerKey = null;
+let wasOnlineHost = false;
 
 function cleanupAllMiniGames() {
   cleanupPatternGame();
   cleanupStroopGame();
   cleanupWordsGame();
   cleanupSpyGame();
-}
-
-async function persistAnswerKeyForChallenge(matchSnapshot, answerKey) {
-  activeAnswerKey = answerKey || null;
-  state.match.localAnswerKey = !matchSnapshot.isOnline ? answerKey || null : null;
-
-  if (matchSnapshot.isOnline && state.fb.db && state.online.roomCode && answerKey) {
-    try {
-      const secretRef = doc(
-        getRoomDocRef(state.online.roomCode),
-        'secrets',
-        'current_challenge'
-      );
-      await setDoc(secretRef, {
-        matchId: matchSnapshot.matchId,
-        challengeId: answerKey.challengeId,
-        type: answerKey.type,
-        answerKey,
-        updatedAtMs: getSyncedNow()
-      });
-    } catch (e) {
-      console.warn('Secret key write skipped:', e?.message || e);
-    }
-  }
 }
 
 async function verifyChallengeAnswer({
@@ -227,7 +203,8 @@ async function verifyChallengeAnswer({
     }
   }
 
-  const key = activeAnswerKey || state.match.localAnswerKey;
+  // کلید پاسخ همراه خود سؤال همگام می‌شود
+  const key = challenge.answerKey || null;
 
   if (botDecision) {
     return {
@@ -286,7 +263,13 @@ async function verifyChallengeAnswer({
   return { isCorrect: false, correctAnswer: '' };
 }
 
-async function generateChallengeForMatch(matchSnapshot, { isRoundStart = false, acceptedWord = '' } = {}) {
+async function generateChallengeForMatch(matchSnapshot, options = {}) {
+  const built = await buildChallengeForMatch(matchSnapshot, options);
+  // سؤال و کلید پاسخ در یک تراکنش ذخیره می‌شوند تا هیچ‌وقت از هم جدا نیفتند
+  return { ...built, challenge: { ...built.challenge, answerKey: built.answerKey } };
+}
+
+async function buildChallengeForMatch(matchSnapshot, { isRoundStart = false, acceptedWord = '' } = {}) {
   const game = matchSnapshot.game || 'quiz';
 
   if (game === 'quiz') {
@@ -427,7 +410,7 @@ function scheduleBotTurnIfNeeded() {
     if (getRemainingMs(state.match.roundEndsAt) <= 100) return;
 
     const challenge = state.match.currentChallenge;
-    const key = activeAnswerKey || state.match.localAnswerKey;
+    const key = challenge?.answerKey || null;
     const game = state.match.game;
 
     if (game === 'quiz') {
@@ -639,7 +622,7 @@ function beginBombLoopForCurrentMatch() {
         const expectedCursor = state.match.turnCursor;
         const expectedSeq = state.match.turnSeq;
         const correctAns =
-          (activeAnswerKey || state.match.localAnswerKey)?.correctAnswer || '';
+          state.match.currentChallenge?.answerKey?.correctAnswer || '';
 
         if (!state.match.isOnline || amIOnlineHost()) {
           await handleEliminationMove({
@@ -724,8 +707,8 @@ async function handleCorrectTurnMove({
     return;
   }
 
-  const remMs = getRemainingMs(state.match.roundEndsAt);
-  if (Number(state.match.roundEndsAt || 0) > 0 && remMs <= -NETWORK_TIME_TOLERANCE_MS) {
+  const endsAt = Number(state.match.roundEndsAt || 0);
+  if (endsAt > 0 && getSyncedNow() > endsAt + NETWORK_TIME_TOLERANCE_MS) {
     return;
   }
 
@@ -795,7 +778,6 @@ async function handleCorrectTurnMove({
       };
 
       cleanupAllMiniGames();
-      await persistAnswerKeyForChallenge(nextMatch, builtNext.answerKey);
       applyMatchSnapshotToState(nextMatch);
       hideWordInlineAlert();
 
@@ -811,7 +793,6 @@ async function handleCorrectTurnMove({
       return;
     }
 
-    await persistAnswerKeyForChallenge(state.match, builtNext.answerKey);
 
     await commitOnlineMatchTransaction((remoteMatch) => {
       if (
@@ -905,7 +886,6 @@ async function handleEliminationMove({
     if (!resolved) return;
 
     cleanupAllMiniGames();
-    activeAnswerKey = null;
     applyMatchSnapshotToState({
       ...resolved.match,
       turnSeq: Number(state.match.turnSeq || 0) + 1
@@ -943,12 +923,20 @@ async function handleEliminationMove({
     });
   } catch (err) {
     console.error('Elimination transaction failed:', err);
+    setTimeout(() => {
+      if (state.match.active && state.match.phase === 'playing' && state.match.matchId === matchIdCheck) {
+        beginBombLoopForCurrentMatch();
+        scheduleBotTurnIfNeeded();
+      }
+    }, 2000);
     showFeedbackToast('خطای همگام‌سازی حذف بازیکن با سرور', 'error');
   }
 }
 
 async function startNextActiveRound({ isFirstRound = false } = {}) {
   if (!state.match.active) return;
+
+  if (state.match.phase !== (isFirstRound ? 'starting' : 'round_end')) return;
 
   const matchIdCheck = state.match.matchId;
   const builtNext = await generateChallengeForMatch(state.match, { isRoundStart: true });
@@ -970,7 +958,6 @@ async function startNextActiveRound({ isFirstRound = false } = {}) {
     }
 
     cleanupAllMiniGames();
-    await persistAnswerKeyForChallenge(nextMatch, builtNext.answerKey);
     applyMatchSnapshotToState(nextMatch);
     syncUIWithMatchPhase(true);
     return;
@@ -980,7 +967,6 @@ async function startNextActiveRound({ isFirstRound = false } = {}) {
   const expectedRound = state.match.round;
 
   try {
-    await persistAnswerKeyForChallenge(state.match, builtNext.answerKey);
 
     await commitOnlineMatchTransaction((remoteMatch) => {
       if (
@@ -1008,6 +994,9 @@ async function startNextActiveRound({ isFirstRound = false } = {}) {
     });
   } catch (err) {
     console.warn('Start next round transaction skipped:', err?.message || err);
+    setTimeout(() => {
+      if (state.match.matchId === matchIdCheck) startNextActiveRound({ isFirstRound });
+    }, 2000);
   }
 }
 
@@ -1030,7 +1019,13 @@ function syncUIWithMatchPhase(forceTransition = false) {
   }
   lastRoundEndsAtObserved = Number(match.roundEndsAt || 0);
 
+  const isHostNow = Boolean(match.isOnline && amIOnlineHost());
+  const becameHost = isHostNow && !wasOnlineHost;
+  wasOnlineHost = isHostNow;
+
   if (!isNewPhaseOrTurn) {
+    // اگر میزبانی وسط نوبت ربات منتقل شد، ربات باید ادامه دهد
+    if (becameHost) scheduleBotTurnIfNeeded();
     if (match.phase === 'playing') {
       renderGameHUD();
       const wordsSig = `${match.wordLives}_${(match.wordChain || []).length}`;
@@ -1089,7 +1084,6 @@ function syncUIWithMatchPhase(forceTransition = false) {
 
   if (match.phase === 'round_end') {
     cleanupAllMiniGames();
-    activeAnswerKey = null;
     cancelBotTurn();
     stopBombTimer();
     hideStartCountdownOverlay();
@@ -1123,7 +1117,6 @@ function syncUIWithMatchPhase(forceTransition = false) {
 
   if (match.phase === 'victory') {
     cleanupAllMiniGames();
-    activeAnswerKey = null;
     cancelBotTurn();
     stopBombTimer();
     hideStartCountdownOverlay();
@@ -1152,7 +1145,6 @@ function syncUIWithMatchPhase(forceTransition = false) {
 
 async function handleReturnAfterVictory() {
   cleanupAllMiniGames();
-  activeAnswerKey = null;
   stopOverlayCountdown();
   stopVictoryConfetti();
   lastPhaseSignature = '';
@@ -1177,7 +1169,6 @@ async function handleReturnAfterVictory() {
 
 function startLocalMatchFlow(gameId, activePlayers) {
   cleanupAllMiniGames();
-  activeAnswerKey = null;
   lastPhaseSignature = '';
   lastVictoryRecordedSignature = '';
   lastRoundEndsAtObserved = 0;
@@ -1205,7 +1196,6 @@ async function startOnlineMatchFlow() {
   }
 
   cleanupAllMiniGames();
-  activeAnswerKey = null;
   lastPhaseSignature = '';
   lastVictoryRecordedSignature = '';
   lastRoundEndsAtObserved = 0;
@@ -1232,7 +1222,6 @@ function handleOnlineRoomUpdate(roomData) {
 
   if (state.match.active) {
     cleanupAllMiniGames();
-    activeAnswerKey = null;
     clearMatchTimers();
     stopOverlayCountdown();
     hideStartCountdownOverlay();
@@ -1251,7 +1240,6 @@ function handleOnlineRoomUpdate(roomData) {
 
 function handleOnlineRoomRemoved(reason) {
   cleanupAllMiniGames();
-  activeAnswerKey = null;
   clearMatchTimers();
   stopOverlayCountdown();
   hideStartCountdownOverlay();
@@ -1617,7 +1605,6 @@ function bindAllGameplayEvents() {
           : 'مسابقه فعلی متوقف می‌شود.',
         onConfirm: async () => {
           cleanupAllMiniGames();
-          activeAnswerKey = null;
           clearMatchTimers();
           stopOverlayCountdown();
           hideStartCountdownOverlay();
