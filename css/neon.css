@@ -1,0 +1,82 @@
+/* ==================== تم آرکید نئون ==================== */
+@import url('https://fonts.googleapis.com/css2?family=Lalezar&display=swap');
+
+:root {
+  --neon-bg: #0a0614;
+  --neon-panel: #170e2e;
+  --neon-raised: #221542;
+  --neon-pink: #ff2e97;
+  --neon-cyan: #3df5ff;
+  --neon-line: #3d2a6e;
+  --bg-obsidian: var(--neon-bg);
+  --surface-bg: rgba(23, 14, 46, 0.92);
+  --surface-border: var(--neon-line);
+}
+
+html body { background-color: var(--neon-bg); }
+
+/* کف شبکه‌ای آرکید */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 55% -50% 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image:
+    linear-gradient(var(--neon-pink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--neon-pink) 1px, transparent 1px);
+  background-size: 40px 40px;
+  transform: perspective(260px) rotateX(55deg);
+  opacity: 0.22;
+}
+body { isolation: isolate; }
+
+html body .surface-card {
+  border: 2px solid var(--neon-line);
+  border-radius: 10px;
+  box-shadow: 0 0 18px -6px rgba(255, 46, 151, 0.55);
+}
+
+/* پنل‌ها و دکمه‌های خنثی */
+html body [class*="bg-slate-9"] { background-color: var(--neon-panel); }
+html body [class*="bg-slate-8"],
+html body [class*="bg-slate-7"] { background-color: var(--neon-raised); }
+html body [class*="border-slate-"] { border-color: var(--neon-line); }
+html body #splash-screen { background-color: var(--neon-bg); }
+
+/* رنگ تأکیدی */
+html body [class*="text-cyan-"] { color: var(--neon-cyan); }
+html body [class*="border-cyan-"] { border-color: var(--neon-cyan); }
+
+/* تیترها و تایمر */
+h1, h2, h3, #timer-text, #quiz-question-text {
+  font-family: 'Lalezar', 'Vazirmatn', sans-serif;
+  letter-spacing: 0;
+}
+h1, h2 { text-shadow: 0 0 10px var(--neon-pink); }
+html body #timer-text { font-size: 2.25rem; text-shadow: 0 0 12px currentColor; }
+html body #quiz-question-text { font-size: 1.35rem; line-height: 1.7; }
+
+/* دکمه‌های گزینه */
+html body .option-btn { border-width: 2px; border-radius: 8px; }
+html body .option-btn:not(:disabled):hover,
+html body .option-btn:not(:disabled):active {
+  border-color: var(--neon-pink);
+  box-shadow: 0 0 14px rgba(255, 46, 151, 0.6);
+}
+button:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
+
+html body .turn-card-mine {
+  border-color: var(--neon-cyan) !important;
+  background: var(--neon-raised) !important;
+  box-shadow: 0 0 22px -4px var(--neon-cyan);
+}
+html body .turn-card-other {
+  border-color: var(--neon-line) !important;
+  background: var(--neon-panel) !important;
+}
+html body .pattern-cell-lit {
+  background: var(--neon-pink) !important;
+  border-color: #ffd1e8 !important;
+  box-shadow: 0 0 28px var(--neon-pink);
+}
